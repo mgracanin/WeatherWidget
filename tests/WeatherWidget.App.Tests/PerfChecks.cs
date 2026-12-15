@@ -45,7 +45,8 @@ internal static class PerfChecks
             first=Content().Children[0];Update(now.AddMinutes(6),"F",data:snapshot with {Current=snapshot.Current with {TemperatureC=42}});
             Require(!ReferenceEquals(first,Content().Children[0]),"New snapshot was skipped.");
             Update(now,"C",true);first=Content().Children[0];Update(now.AddMinutes(1),"C",true);
-            Require(!ReferenceEquals(first,Content().Children[0]),"Visible offline age was not updated.");
+            Require(ReferenceEquals(first,Content().Children[0]),"Offline minute tick rebuilt forecast children.");
+            Require(Content().Children.OfType<TextBlock>().Any(label=>label.Text=="Offline · 1 min"),"Visible offline age was not updated.");
             var daily=Content().Children.OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="Daily forecast");
             daily.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,daily));
             Require(!Content().Children.OfType<ScrollViewer>().Any(),"Tab selection was skipped.");

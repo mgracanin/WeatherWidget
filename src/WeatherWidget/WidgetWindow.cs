@@ -50,7 +50,7 @@ public sealed partial class WidgetWindow : Window
             Native.SetWindowPos(handle, 1, 0, 0, 0, 0, Native.NoActivate|Native.NoMove|Native.NoSize);
             AppSettings.Log("Recovery visibility lift ended; restored desktop Z order.");
         };
-        placementRecovery.Tick += (_, _) => { placementRecovery.Stop(); CheckDesktopHost(); RecoverOnScreen(); };
+        placementRecovery.Tick += (_, _) => { placementRecovery.Stop(); CheckDesktopHost(); if (dragOrigin is null && !resizingCard) RecoverOnScreen(); };
         Closed += (_, _) => { recoveryLift.Stop(); placementRecovery.Stop(); };
         Deactivated += (_, _) =>
         {
@@ -60,14 +60,17 @@ public sealed partial class WidgetWindow : Window
         PreviewMouseLeftButtonDown += BeginDrag;
         PreviewMouseMove += Drag;
         PreviewMouseLeftButtonUp += EndDrag;
-        LostMouseCapture += (_, _) => { if (dragOrigin != null) { dragOrigin=null; if (moved) SavePosition(); } };
+        LostMouseCapture += (_, _) => { if (dragOrigin != null) { dragOrigin=null; if (moved) SchedulePlacementRecovery(); } };
     }
     public ContextMenu CreateContextMenu() => app.BuildWidgetMenu();
     private nint WindowMessage(nint hwnd, int message, nint wp, nint lp, ref bool handled)
     {
-        if (message == TaskbarCreatedMessage || message == 0x007E)
+        const int displayChange = 0x007E, dpiChanged = 0x02E0, settingChange = 0x001A;
+        const int setWorkArea = 0x002F, windowPosChanged = 0x0047;
+        if (message == TaskbarCreatedMessage || message is displayChange or dpiChanged ||
+            (message == settingChange && wp == setWorkArea))
             SchedulePlacementRecovery();
-        else if (message == 0x0047 && app.Settings.Locked && !restoringPlacement && !IsAtPreferredPosition())
+        else if (message == windowPosChanged && app.Settings.Locked && !restoringPlacement && !IsAtPreferredPosition())
             SchedulePlacementRecovery();
         return 0;
     }

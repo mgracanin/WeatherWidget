@@ -79,12 +79,13 @@ internal static class SettingsChecks
             Field<ComboBox>(window,"themeChoice").SelectedValue="forest";
             Check(Field<ComboBox>(window,"themeChoice").Text=="Forest","Selected theme label is blank.");
             Field<ComboBox>(window,"temperature").SelectedValue="fahrenheit";
+            Field<ComboBox>(window,"compactLayout").SelectedValue="today";
             Field<CheckBox>(window,"notifications").IsChecked=true;
             Field<CheckBox>(window,"quietHours").IsChecked=false;
             Check(!Field<ComboBox>(window,"quietStart").IsEnabled,"Quiet time controls remained enabled.");
             var apply=Descendants<Button>(window).Single(button=>Equals(button.Content,"Apply"));
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(applied==1&&captured?.Theme=="forest"&&captured.TemperatureUnit=="fahrenheit"&&captured.WeatherNotifications&&!captured.QuietHours,"Apply ignored edited controls.");
+            Check(applied==1&&captured?.Theme=="forest"&&captured.TemperatureUnit=="fahrenheit"&&captured.ShowDailyRange&&captured.WeatherNotifications&&!captured.QuietHours,"Apply ignored edited controls.");
             Check(live.Theme=="modern","UI changed live preferences outside apply callback.");
             Field<ComboBox>(window,"themeChoice").SelectedValue="nordic";
             Descendants<Button>(window).Single(button=>Equals(button.Content,"Cancel")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

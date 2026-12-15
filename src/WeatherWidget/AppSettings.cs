@@ -15,6 +15,7 @@ public sealed class AppSettings
     public double Scale { get; set; } = 1;
     public double DetailScale { get; set; } = 1;
     public string Language { get; set; } = "system";
+    public bool ShowDailyRange { get; set; }
     public bool Locked { get; set; }
     public bool AlwaysOnTop { get; set; }
     public bool StartWithWindows { get; set; }
@@ -90,7 +91,7 @@ public sealed class AppSettings
         CityName=source.CityName;Latitude=source.Latitude;Longitude=source.Longitude;
         SavedLocations=new(source.SavedLocations);
         TemperatureUnit=source.TemperatureUnit;WindUnit=source.WindUnit;Language=source.Language;
-        Theme=source.Theme;Scale=source.Scale;DetailScale=source.DetailScale;
+        Theme=source.Theme;ShowDailyRange=source.ShowDailyRange;Scale=source.Scale;DetailScale=source.DetailScale;
         Locked=source.Locked;AlwaysOnTop=source.AlwaysOnTop;SnapToEdges=source.SnapToEdges;
         StartWithWindows=source.StartWithWindows;WeatherNotifications=source.WeatherNotifications;
         QuietHours=source.QuietHours;QuietStart=source.QuietStart;QuietEnd=source.QuietEnd;

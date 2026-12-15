@@ -63,7 +63,7 @@ internal static class Program
         finally { app.Settings.Locked = previous; }
         return Task.CompletedTask;
     }
-    private static Task PlacementRecovery()
+    private static async Task PlacementRecovery()
     {
         var settings=new AppSettings {Left=-1100,Top=700,Locked=true};
         var original=new System.Drawing.Rectangle(-1920,0,1920,1080);
@@ -94,12 +94,14 @@ internal static class Program
             Native.SetWindowPos(handle,0,area.Left+200,area.Top+200,0,0,Native.NoActivate|Native.NoSize|0x4);
             window.SavePosition(); // Even explicit saves cannot replace a locked anchor.
             if(settings.Left!=area.Left+50 || settings.Top!=area.Top+60) throw new Exception("Locked save overwrote the anchor.");
-            window.RecoverOnScreen();
+            // Exercise the scheduled display recovery with the native window displaced.
+            settings.Locked=false;
+            Native.SendMessageTimeout(handle,0x007E,0,0,0,1000,out _);
+            await Task.Delay(TimeSpan.FromSeconds(2.5));
             Native.GetWindowRect(handle,out var rect);
             if(rect.Left!=settings.Left || rect.Top!=settings.Top) throw new Exception($"Native window {rect.Left},{rect.Top} did not return to {settings.Left},{settings.Top}; size {rect.Width}x{rect.Height}; alive={window.IsNativeWindowAlive}.");
         }
         finally { window?.Close();property.SetValue(app,previous); }
-        return Task.CompletedTask;
     }
     private static async Task<int> RunAll()
     {
@@ -429,24 +431,27 @@ internal static class Program
         var window = new ForecastWindow();
         try
         {
-            Equal(330d, window.Width);
-            Equal(242.5d, window.Height);
+            Equal(ForecastWindow.SceneWidth, window.Width);
+            Equal(ForecastWindow.SceneHeight, window.Height);
             window.Update(currentSnapshot, "en", "F", "mph", isOffline: true, lastError: null);
             var viewbox = (Viewbox)window.Content;
             var scene = (Canvas)viewbox.Child;
             viewbox.Measure(new Size(window.Width, window.Height));
             viewbox.Arrange(new Rect(0, 0, window.Width, window.Height));
             viewbox.UpdateLayout();
-            Equal(330d, scene.Width);
-            Equal(242.5d, scene.Height);
+            Equal(ForecastWindow.SceneWidth, scene.Width);
+            Equal(ForecastWindow.SceneHeight, scene.Height);
             var content = scene.Children.OfType<Canvas>().Single();
             var background = content.Children.OfType<Image>().Single();
-            Equal(330d, background.Width);
-            Equal(242.5d, background.Height);
+            Equal(ForecastWindow.SceneWidth, background.Width);
+            Equal(ForecastWindow.SceneHeight, background.Height);
             Equal(264d, background.Source.Width);
             Equal(194d, background.Source.Height);
             var scroll = content.Children.OfType<ScrollViewer>().Single();
             Equal(12, ((StackPanel)scroll.Content).Children.Count);
+            var firstHour=(StackPanel)((StackPanel)scroll.Content).Children[0];
+            True(firstHour.Children.OfType<TextBlock>().Any(label=>AutomationProperties.GetName(label).Length>0),
+                "Hourly weather symbol is missing its accessible condition description.");
             var labels = CollectText(scene);
             True(labels.Contains("°F", StringComparison.Ordinal), "Temperature unit label missing.");
             True(labels.Contains("mph", StringComparison.Ordinal), "Wind unit label missing.");
@@ -464,9 +469,9 @@ internal static class Program
         var scaled = new ForecastWindow(new AppSettings { DetailScale = 1.5 });
         try
         {
-            Equal(495d, scaled.Width);
-            Equal(363.75d, scaled.Height);
-            Equal(330d / 242.5d, scaled.Width / scaled.Height);
+            Equal(ForecastWindow.SceneWidth*1.5, scaled.Width);
+            Equal(ForecastWindow.SceneHeight*1.5, scaled.Height);
+            Equal(ForecastWindow.SceneWidth / ForecastWindow.SceneHeight, scaled.Width / scaled.Height);
         }
         finally { scaled.RequestClose(); }
     }

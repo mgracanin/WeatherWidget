@@ -16,6 +16,7 @@ public sealed partial class App
         var window=new SettingsWindow(Settings.CreateDraft(),Weather.Client,ApplySettings,ShowStatus);
         settingsWindow=window;
         window.Closed+=(_,_)=>{if(ReferenceEquals(settingsWindow,window)) settingsWindow=null;};
+        window.LanguageApplied+=()=>{window.Close();ShowSettings();};
         window.Show();
     }
     private bool ApplySettings(AppSettings draft)

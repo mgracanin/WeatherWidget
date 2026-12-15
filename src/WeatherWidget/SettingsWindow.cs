@@ -16,7 +16,7 @@ internal sealed partial class SettingsWindow : Window
     private readonly Action showStatus;
     private readonly string language;
     private readonly TextBlock cityValue = new();
-    private readonly ComboBox temperature = new(), wind = new(), languageChoice = new(), themeChoice = new();
+    private readonly ComboBox temperature = new(), wind = new(), languageChoice = new(), themeChoice = new(), compactLayout = new();
     private readonly Slider cardScale = new(), detailScale = new();
     private readonly TextBlock cardScaleValue = new(), detailScaleValue = new();
     private readonly CheckBox locked = new(), snap = new(), alwaysOnTop = new(), startup = new();
@@ -24,6 +24,8 @@ internal sealed partial class SettingsWindow : Window
     private readonly ComboBox quietStart = new(), quietEnd = new();
     private readonly Image themePreview = new();
     private readonly TextBlock applyStatus = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+
+    internal event Action? LanguageApplied;
 
     public SettingsWindow(AppSettings draft, WeatherClient client, Func<AppSettings, bool> apply, Action showStatus, ILocationDiscovery? discovery=null)
     {
@@ -56,7 +58,10 @@ internal sealed partial class SettingsWindow : Window
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var cancel = Button(T("Odustani", "Cancel"), (_, _) => Close());
         cancel.Margin = new Thickness(8, 0, 0, 0);
-        var applyButton = Button(T("Primijeni", "Apply"), (_, _) => ApplyDraft());
+        var applyButton = Button(T("Primijeni", "Apply"), (_, _) =>
+        {
+            if (ApplyDraft() && UiText.Resolve(draft.Language)!=UiText.Resolve(language)) LanguageApplied?.Invoke();
+        });
         applyButton.Margin = new Thickness(8, 0, 0, 0);
         var saveButton = Button(T("Spremi i zatvori", "Save and close"), (_, _) => { if (ApplyDraft()) Close(); });
         saveButton.Margin = new Thickness(8, 0, 0, 0);
@@ -99,7 +104,6 @@ internal sealed partial class SettingsWindow : Window
         Fill(languageChoice, ("system", T("Jezik sustava", "System language")), ("hr", "Hrvatski"), ("en", "English"));
         languageChoice.SelectedValue = draft.Language;
         panel.Children.Add(Labeled(T("Jezik", "Language"), languageChoice));
-        panel.Children.Add(new TextBlock {Text=T("Jezik ovog prozora mijenja se nakon ponovnog otvaranja.","Reopen Settings to change its language."),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,0),Foreground=Brushes.DimGray});
         return panel;
     }
 
@@ -114,6 +118,9 @@ internal sealed partial class SettingsWindow : Window
         themePreview.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(themePreview, T("Pregled odabrane teme", "Selected theme preview"));
         panel.Children.Add(themePreview);
+        Fill(compactLayout,("minimal",T("Minimalni","Minimal")),("today",T("Danas (najviša i najniža)","Today (high and low)")));
+        compactLayout.SelectedValue=draft.ShowDailyRange?"today":"minimal";
+        panel.Children.Add(Labeled(T("Prikaz malog widgeta","Compact card layout"),compactLayout));
         AddLegacyControls(panel);
         panel.Children.Add(Section(T("Veličina", "Size")));
         ConfigureSlider(cardScale, .5, 3, draft.Scale);
@@ -182,6 +189,7 @@ internal sealed partial class SettingsWindow : Window
         draft.TemperatureUnit = temperature.SelectedValue as string ?? "celsius";
         draft.WindUnit = wind.SelectedValue as string ?? "kmh";
         draft.Language = languageChoice.SelectedValue as string ?? "system";
+        draft.ShowDailyRange = Equals(compactLayout.SelectedValue,"today");
         draft.Theme = themeChoice.SelectedValue as string ?? "modern";
         draft.Scale = cardScale.Value; draft.DetailScale = detailScale.Value;
         draft.Locked = locked.IsChecked == true; draft.SnapToEdges = snap.IsChecked == true;
@@ -219,7 +227,7 @@ internal sealed partial class SettingsWindow : Window
     private TextBlock Section(string text) => new() { Text = text, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 7) };
     private UIElement Labeled(string label, UIElement control)
     {
-        var stack = new StackPanel { Margin = new Thickness(0, 3, 12, 9), MinWidth = 165 };
+        var stack = new StackPanel { Margin = new Thickness(0, 2, 12, 6), MinWidth = 165 };
         var heading = new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 4) };
         AutomationProperties.SetLabeledBy(control, heading); stack.Children.Add(heading); stack.Children.Add(control); return stack;
     }

@@ -1,3 +1,4 @@
+using WeatherWidget.Core;
 using System.Diagnostics;
 using System.IO;
 using System.Net.NetworkInformation;
@@ -41,9 +42,25 @@ public sealed partial class App
         if (exiting) return;
         UpdateExtras();
         if(widget?.IsNativeWindowAlive==true) widget.UpdateWeatherPresentation();
-        if (forecast != null && Weather.Snapshot is { } data)
+        if (forecast is null) return;
+        if (Weather.Snapshot is { } data)
             forecast.Update(data, Settings.Language, Settings.TemperatureUnit == "fahrenheit" ? "F":"C",
                 Settings.WindUnit switch { "ms"=>"m/s", "mph"=>"mph", _=>"km/h" }, Weather.Offline, Weather.Error);
+        else forecast.ShowLoadingLocation(Settings.CityName,Weather.IsLoading);
+    }
+
+    private void SelectForecastLocation(WeatherLocation location)
+    {
+        var draft=Settings.CreateDraft();
+        if (!SavedLocations.Select(draft,location)) return;
+        if (!SettingsChanges.Commit(Settings,draft,ConfigureStartup,out var error))
+        {
+            AppSettings.Log("Location selection could not be saved: "+error);
+            CloseForecast();
+            ShowStatus();
+            return;
+        }
+        _=RefreshWeather(true);
     }
     private void CloseForecast()
     {
@@ -54,8 +71,7 @@ public sealed partial class App
     private void ToggleForecast()
     {
         if (forecast != null) { CloseForecast(); return; }
-        if (Weather.Snapshot == null) { ShowStatus(); return; }
-        var panel = new ForecastWindow(Settings);
+        var panel = new ForecastWindow(Settings,SelectForecastLocation);
         forecast = panel;
         panel.Closed += (_, _) => { if (ReferenceEquals(forecast, panel)) forecast = null; };
         PresentationChanged();

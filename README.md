@@ -42,9 +42,9 @@ Modern and Classic have new, glass-inspired artwork. If you have your own Window
 
 ## Forecasts and reminders
 
-Click the card to open the forecast:
+Click the card to open the forecast. Select a saved city from the location menu, or choose **Keep open** to leave the forecast visible while using another window.
 
-<img src="docs/images/forecast.png" alt="Expanded Forest forecast showing sample weather" width="330">
+<img src="docs/images/forecast.png" alt="Expanded hourly forecast showing sample weather" width="420">
 
 - Current temperature and conditions, feels-like temperature, humidity and wind.
 - The next 12 hours and a five-day forecast, with highs, lows and precipitation chances.
@@ -82,12 +82,12 @@ Microsoft's artwork is not included with WeatherWidget. Access to Windows 7 and 
 | Section | What you will find |
 | --- | --- |
 | **Location & units** | City search, up to ten saved locations, Windows/IP location discovery, temperature and wind units, and Croatian/English language choices. |
-| **Appearance** | Theme previews, separate card/forecast sizes, and the optional legacy image importer. |
+| **Appearance** | Theme previews, separate card and forecast sizes, Minimal or Today card layout, and the legacy image importer. |
 | **Desktop** | Position lock, edge snapping, always-on-top and startup with Windows. |
 | **About** | App version, project and support links, weather-data credits and artwork notices. |
 | **Notifications** | Weather reminders and quiet hours, using your computer's local time. |
 
-**Apply** saves and updates the widget. **Save and close** does the same and closes Settings. **Cancel**, Escape or × discards edits made since the last Apply. Reopen Settings after changing the language to update the window's labels.
+**Apply** saves and updates the widget. **Save and close** does the same and closes Settings. **Cancel**, Escape or × discards edits made since the last Apply.
 
 For saved locations, choose a city and click **Save current**, then Apply. Only the selected location downloads a forecast. Location discovery runs when you ask for it: Windows uses its permission controls, while IP lookup gives an approximate city and may be wrong with a VPN or an ISP gateway. Review the result before applying it. [More about locations](docs/locations.md).
 
@@ -104,7 +104,7 @@ For saved locations, choose a city and click **Save current**, then Apply. Only 
 | Double-click the tray icon | Bring the card back on screen. |
 | Right-click → Exit | Quit the app. |
 
-The card starts at **130 × 67** and the forecast at about **330 × 243**. Neither adds a taskbar button. Edge snapping is on by default; startup with Windows is off. You can change both in Settings.
+The card starts at **130 × 67** and the forecast at about **420 × 309**. Neither adds a taskbar button. Edge snapping is on by default; startup with Windows is off. You can change both in Settings.
 
 ## Data and privacy
 
