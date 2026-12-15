@@ -3,37 +3,24 @@
 </p>
 
 <h1 align="center">WeatherWidget</h1>
-<p align="center">A small desktop weather widget for Windows 11, inspired by the Windows 7 gadgets.</p>
+<p align="center">Current weather on the Windows 11 desktop. Hourly and five-day forecasts one click away.</p>
 
 <p align="center">
   <a href="https://github.com/mgracanin/WeatherWidget/releases/latest/download/WeatherWidget-win-x64.zip"><strong>Download for Windows x64</strong></a>
-  · <a href="https://github.com/mgracanin/WeatherWidget/releases/latest">Release notes and checksum</a>
+  · <a href="https://github.com/mgracanin/WeatherWidget/releases/latest">Release notes</a>
 </p>
-
-<table align="center">
-  <thead>
-    <tr>
-      <th>Desktop card</th>
-      <th>Expanded forecast</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center" valign="middle"><img src="docs/images/desktop-card-v081.png" alt="WeatherWidget v0.8.1 compact desktop card showing rain in Zagreb" width="130"></td>
-      <td align="center"><img src="docs/images/expanded-forecast-v081.png" alt="WeatherWidget v0.8.1 expanded forecast with the saved city picker, Keep open button and hourly weather" width="420"></td>
-    </tr>
-  </tbody>
-</table>
-
-<p align="center"><sub>WeatherWidget v0.8.1 with sample weather</sub></p>
 
 <p align="center">
   <a href="#get-started">Get started</a> · <a href="#themes">Themes</a> · <a href="#using-windows-7-gadget-images">Windows 7 artwork</a> · <a href="#build-from-source">Build from source</a>
 </p>
 
-I got used to the weather gadgets in Windows 7 and later kept a forecast on my desktop with XWidget. When its weather service stopped working, I made WeatherWidget for Windows 11 in C#, WPF and .NET 10.
+<p align="center">
+  <a href="docs/images/weatherwidget-desktop-v0.8.1.png">
+    <img src="docs/images/weatherwidget-desktop-v0.8.1.png" alt="The WeatherWidget compact card and expanded forecast side by side on a Windows 11 desktop">
+  </a>
+</p>
 
-The compact card starts at **130 × 67**. Move it where you want it, then click it to see the next 12 hours or the five-day forecast. The artwork changes with the conditions and time of day, and the tray icon gives you quick access to settings.
+<p align="center"><sub>WeatherWidget v0.8.1 running on Windows 11. Click the screenshot to view it at full size.</sub></p>
 
 ## Get started
 
@@ -41,6 +28,15 @@ The compact card starts at **130 × 67**. Move it where you want it, then click 
 2. Right-click the card or tray icon and open **Settings…**. Search for a city or use **Use Windows location** or **Estimate using IP** to get a location estimate, then click **Apply**.
 3. Pick a theme under **Appearance**. Choose **Minimal** for a clean card or **Today** to see the daily high and low.
 4. Click the card to open the forecast. Switch between saved cities in the forecast header, or choose **Keep open** if you want to use another window alongside it.
+
+## What it does
+
+- **At a glance.** The card starts at **130 × 67**. It shows the current weather, changes its artwork with the conditions and time of day, and remembers where you put it.
+- **A forecast when you need it.** Click for the next 12 hours or five days. The expanded view shows feels-like temperature, humidity, wind and precipitation chances.
+- **A quick switch between cities.** Save up to ten locations in Settings and select one from the forecast header. The app fetches weather for the selected city.
+- **A heads-up before the weather turns.** The card can flag rain and show the temperature trend. Optional rain, frost-risk and strong-wind reminders respect your quiet hours.
+
+Weather normally refreshes every 15 minutes. The forecast shows the age of the data and can display the last available forecast while offline. Reminders are off by default.
 
 ## Themes
 
@@ -57,18 +53,6 @@ The **Forest** preview shows how the temperature trend appears on the card.
 ![Forest theme](docs/images/forest-trend.png)
 
 Modern and Classic use original artwork inspired by glass desktop gadgets. You can also use [your own Windows 7 images](#using-windows-7-gadget-images) with Legacy Modern and Legacy Classic.
-
-## Forecasts and reminders
-
-- Current temperature and conditions, feels-like temperature, humidity and wind.
-- The next 12 hours and a five-day forecast, with highs, lows and precipitation chances.
-- A **Rain soon** indicator when rain is likely in the next few hours.
-- A temperature trend for roughly three hours ahead: **↑ warming**, **↓ cooling**, **→ steady**.
-- Optional rain, frost-risk and strong-wind reminders, with quiet hours you can set yourself.
-
-Weather normally refreshes every 15 minutes. The forecast shows how old the data is and can display the last available forecast when you are offline. Old current readings are marked stale and eventually hidden.
-
-Reminders are off by default. When enabled, each type is limited to one reminder every six hours; Windows notification settings can also silence them.
 
 ## Using Windows 7 gadget images
 
@@ -127,6 +111,10 @@ Forecasts and city search come from [Open-Meteo](https://open-meteo.com/), with 
 Preferences, saved locations and the weather cache are kept in `%LOCALAPPDATA%\WeatherWidget`. Imported artwork goes in its `LegacyArtwork` subfolder.
 
 See [NOTICE.md](NOTICE.md) for provider terms and artwork credits, and the [artwork guide](docs/assets.md) for the difference between included and imported themes.
+
+## Why I made it
+
+I got used to the weather gadgets in Windows 7 and later kept a forecast on my desktop with XWidget. When its weather service stopped working, I made WeatherWidget for Windows 11 in C#, WPF and .NET 10.
 
 ## Build from source
 
