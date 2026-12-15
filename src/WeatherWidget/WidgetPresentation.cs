@@ -90,5 +90,6 @@ public sealed partial class WidgetWindow
         var date=DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,zone).DateTime);
         return data.Daily.FirstOrDefault(entry=>entry.Date==date);
     }
-    private string Temp(double c)=>Math.Round(app.Settings.TemperatureUnit=="fahrenheit" ? c*9/5+32:c).ToString(UiText.Culture(app.Settings.Language))+"°"+(app.Settings.TemperatureUnit=="fahrenheit" ? "F":"C");
+    private string Temp(double c)=>TemperatureFormatter.Format(c, app.Settings.TemperatureUnit=="fahrenheit" ? TemperatureUnit.Fahrenheit : TemperatureUnit.Celsius,
+        provider: UiText.Culture(app.Settings.Language));
 }

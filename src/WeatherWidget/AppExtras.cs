@@ -27,8 +27,8 @@ public sealed partial class App
     {
         string city=settings.CityName[..Math.Min(18,settings.CityName.Length)];
         if (data == null) return "WeatherWidget · "+city;
-        bool fahrenheit=settings.TemperatureUnit=="fahrenheit";
-        string Temp(double c)=>(fahrenheit?c*9/5+32:c).ToString("0",UiText.Culture(settings.Language))+"°"+(fahrenheit?"F":"C");
+        var unit=settings.TemperatureUnit=="fahrenheit" ? TemperatureUnit.Fahrenheit : TemperatureUnit.Celsius;
+        string Temp(double c)=>TemperatureFormatter.Format(c, unit, provider: UiText.Culture(settings.Language));
         string state=offline ? UiText.T(settings.Language,"Izvan mreže","Offline") : !WeatherExtras.IsFresh(data,now) ? UiText.T(settings.Language,"Zastarjelo","Stale") : WeatherExtras.RainSoon(data,now,settings.Language);
         string arrow=offline ? "" : TemperatureTrend.Get(data,now) switch {TemperatureTrendDirection.Rising=>" ↑",TemperatureTrendDirection.Falling=>" ↓",TemperatureTrendDirection.Steady=>" →",_=>""};
         string text=$"{city} · {Temp(data.Current.TemperatureC)}{arrow}\n"+UiText.T(settings.Language,"Osjet ","Feels ")+Temp(data.Current.FeelsLikeC)+(state.Length>0?"\n"+state:"");

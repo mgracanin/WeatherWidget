@@ -459,6 +459,10 @@ internal static class Program
             True(labels.Contains("Next 12 hours", StringComparison.Ordinal), "Hourly view control missing.");
             True(labels.Contains("5-day forecast", StringComparison.Ordinal), "Daily view control missing.");
 
+            daily[0] = daily[0] with { LowC = -0.2 };
+            window.Update(currentSnapshot with { Daily = daily }, "en", "C", "km/h", isOffline: true, lastError: null, nowUtc: now);
+            True(CollectText(scene).Contains("↓ 0°C", StringComparison.Ordinal), "Forecast low showed signed zero.");
+
             var dailyButton = content.Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Daily forecast");
             dailyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, dailyButton));
             var dailyColumns = content.Children.OfType<StackPanel>().Single();

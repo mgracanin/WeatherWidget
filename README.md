@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/images/weatherwidget-desktop-v0.8.1.png">
-    <img src="docs/images/weatherwidget-desktop-v0.8.1.png" alt="The WeatherWidget compact card and expanded forecast side by side on a Windows 11 desktop">
+  <a href="docs/images/weatherwidget-desktop-zagreb.png">
+    <img src="docs/images/weatherwidget-desktop-zagreb.png" alt="The WeatherWidget compact card and expanded forecast side by side on a Windows 11 desktop">
   </a>
 </p>
 

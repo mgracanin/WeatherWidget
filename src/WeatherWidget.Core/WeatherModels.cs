@@ -27,8 +27,18 @@ public static class TemperatureFormatter
         _ => throw new ArgumentOutOfRangeException(nameof(unit))
     };
 
-    public static string Format(double celsius, TemperatureUnit unit, string format = "0") =>
-        $"{Convert(celsius, unit).ToString(format, System.Globalization.CultureInfo.CurrentCulture)}°{(unit == TemperatureUnit.Celsius ? "C" : "F")}";
+    public static string Format(double celsius, TemperatureUnit unit, string format = "0", IFormatProvider? provider = null)
+    {
+        var value = Convert(celsius, unit);
+        if (format == "0")
+        {
+            value = Math.Round(value);
+            // Rounding a small negative value can produce a signed zero.
+            if (value == 0) value = 0d;
+        }
+        var suffix = unit == TemperatureUnit.Celsius ? "°C" : "°F";
+        return value.ToString(format, provider) + suffix;
+    }
 }
 
 public enum WeatherFreshness { Current, Stale, Expired }

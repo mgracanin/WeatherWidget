@@ -318,6 +318,7 @@ internal sealed class ForecastWindow : Window
         Foreground=theme.ForegroundBrush,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextTrimming=TextTrimming.CharacterEllipsis,
         Effect=theme.TextShadow?FrozenStyles.ForecastShadow:null};
     private string T(string hr,string en)=>UiText.T(language,hr,en);
-    private string Temp(double c)=>Math.Round(unit=="F"?c*9/5+32:c).ToString(UiText.Culture(language))+"°"+unit;
+    private string Temp(double c)=>TemperatureFormatter.Format(c, unit=="F" ? TemperatureUnit.Fahrenheit : TemperatureUnit.Celsius,
+        provider: UiText.Culture(language));
     private string Wind(double kmh)=>(windUnit=="m/s"?kmh/3.6:windUnit=="mph"?kmh/1.609344:kmh).ToString("0",UiText.Culture(language))+" "+windUnit;
 }

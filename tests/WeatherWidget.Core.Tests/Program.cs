@@ -32,6 +32,10 @@ static Task TestTemperature()
     Equal(-40d, TemperatureFormatter.Convert(-40, TemperatureUnit.Fahrenheit));
     Equal("68°F", TemperatureFormatter.Format(20, TemperatureUnit.Fahrenheit));
     Equal("20°C", TemperatureFormatter.Format(20, TemperatureUnit.Celsius));
+    Equal("0°C", TemperatureFormatter.Format(-0.2, TemperatureUnit.Celsius));
+    Equal("0°C", TemperatureFormatter.Format(-0.0, TemperatureUnit.Celsius));
+    Equal("-1°C", TemperatureFormatter.Format(-0.6, TemperatureUnit.Celsius, provider: System.Globalization.CultureInfo.InvariantCulture));
+    Equal("0°F", TemperatureFormatter.Format(-18, TemperatureUnit.Fahrenheit));
     return Task.CompletedTask;
 }
 
