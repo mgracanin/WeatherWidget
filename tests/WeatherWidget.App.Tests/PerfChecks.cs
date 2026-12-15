@@ -12,6 +12,89 @@ using WeatherWidget.Core;
 
 internal static class PerfChecks
 {
+    public static async Task ForecastRefresh(string fixture)
+    {
+        using var http = new HttpClient(new FixtureHandler(fixture));
+        using var client = new WeatherClient(http);
+        var seed = await client.FetchAsync(new WeatherLocation("Zagreb", 45.81, 15.98));
+        var now = new DateTimeOffset(2026, 11, 11, 10, 0, 0, TimeSpan.Zero);
+        var today = DateOnly.FromDateTime(now.DateTime);
+        var sample = seed with
+        {
+            FetchedAtUtc = now, TimeZoneId = "UTC",
+            Current = seed.Current with { TimeUtc = now, WeatherCode = 0, IsDay = true },
+            Hourly = Enumerable.Range(0, 12).Select(i => new HourlyForecast(now.AddHours(i), 8, 0, 0, true)).ToArray(),
+            Daily = Enumerable.Range(0, 5).Select(i => new DailyForecast(today.AddDays(i), 10, 5, 0, 0)).ToArray()
+        };
+        var changed = sample with
+        {
+            Current = sample.Current with { WeatherCode = 61, FeelsLikeC = 7, Humidity = 86, WindKmh = 36 },
+            Hourly = sample.Hourly.Select(h => h with { TemperatureC = -2, WeatherCode = 61, PrecipitationProbability = 92 }).ToArray(),
+            Daily = sample.Daily.Select(d => d with { HighC = 17, LowC = -3, WeatherCode = 61, PrecipitationProbability = 75 }).ToArray()
+        };
+        var panel = new ForecastWindow();
+        try
+        {
+            void Update(WeatherSnapshot data, string language = "en", string? error = null) =>
+                panel.Update(data, language, "C", "m/s", false, error, now);
+            var view = (Viewbox)panel.Content;
+            var canvas = ((Canvas)view.Child).Children.OfType<Canvas>().Single();
+            void Layout()
+            {
+                view.Measure(new Size(panel.Width, panel.Height));
+                view.Arrange(new Rect(0, 0, panel.Width, panel.Height));
+                view.UpdateLayout();
+            }
+            Update(sample);
+            Layout();
+            var background = canvas.Children.OfType<Image>().Single();
+            var oldSource = background.Source;
+            var viewer = canvas.Children.OfType<ScrollViewer>().Single();
+            var hours = (StackPanel)viewer.Content;
+            var first = hours.Children[0];
+            viewer.ScrollToHorizontalOffset(120);
+            Layout();
+            Require(viewer.HorizontalOffset > 0, "Test did not scroll the hourly view.");
+            var offset = viewer.HorizontalOffset;
+            Update(changed, error: "test error");
+            Layout();
+            Require(ReferenceEquals(viewer, canvas.Children.OfType<ScrollViewer>().Single()) &&
+                viewer.HorizontalOffset == offset && ReferenceEquals(first, hours.Children[0]), "Lost hourly scroll or controls.");
+            Require(background.Source != oldSource && ((string)panel.ToolTip).Contains("test error"), "Stale art or error.");
+            var metrics = canvas.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single()
+                .Children.OfType<StackPanel>().Select(m => ((TextBlock)m.Children[1]).Text);
+            Require(metrics.SequenceEqual(new[] { "7°C", "86%", "10 m/s" }), "Stale current conditions.");
+            var description = ConditionCatalog.Description(61, true, "en");
+            foreach (StackPanel hour in hours.Children)
+            {
+                var labels = hour.Children.OfType<TextBlock>().ToArray();
+                Require(labels[1].Text == "☂" && labels[2].Text == "-2°C" && labels[3].Text == "92%" &&
+                    Equals(labels[0].ToolTip, description) && Equals(labels[1].ToolTip, description) &&
+                    AutomationProperties.GetName(labels[1]) == description, "Stale hourly text or accessibility metadata.");
+            }
+            Update(sample with { Hourly = [] });
+            Require(hours.Children.Count == 0 && !((string)panel.ToolTip).Contains("test error"), "Old hours or error retained.");
+            Update(sample);
+            Require(hours.Children.Count == 12, "Missing hours after empty response.");
+            var daily = canvas.Children.OfType<Button>().Single(b => AutomationProperties.GetName(b) == "Daily forecast");
+            daily.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, daily));
+            Update(sample);
+            var days = canvas.Children.OfType<StackPanel>().Single();
+            var day = (StackPanel)days.Children[0];
+            Update(changed with { Daily = changed.Daily.Take(2).ToArray() });
+            Require(days.Children.Count == 2 && ReferenceEquals(day, days.Children[0]) &&
+                ((TextBlock)day.Children[2]).Text == "17° / -3°" && ((TextBlock)day.Children[3]).Text == "75%",
+                "Daily refresh did not resize or update in place.");
+            Update(sample, "hr");
+            Require(canvas.Children.OfType<Button>().Any(b => Equals(b.Content, "Za 5 dana")), "Language change skipped.");
+            panel.ShowLoadingLocation("Split", true);
+            Update(sample with { Location = new WeatherLocation("Split", 43.5, 16.4) });
+            Require(panel.Title.StartsWith("Split") && canvas.Children.OfType<StackPanel>().Single().Children.Count == 5,
+                "Loading transition did not restore forecast.");
+        }
+        finally { panel.RequestClose(); }
+    }
+
     public static async Task PresentationReuse(string fixture)
     {
         using var http=new HttpClient(new FixtureHandler(fixture));
@@ -36,14 +119,16 @@ internal static class PerfChecks
             var first=Content().Children[0];Update(now.AddMinutes(1));
             Require(ReferenceEquals(first,Content().Children[0]),"Healthy minute tick rebuilt forecast children.");
             Update(now.AddMinutes(6));
-            Require(!ReferenceEquals(first,Content().Children[0]),"Quarter-hour forecast boundary did not update.");
+            Require(ReferenceEquals(first,Content().Children[0]),"Hour advance rebuilt the forecast.");
             var scroll=Content().Children.OfType<ScrollViewer>().Single();
             var heading=((StackPanel)((StackPanel)scroll.Content).Children[0]).Children.OfType<TextBlock>().First();
             Require(heading.Text=="16:00","Kathmandu forecast did not advance its actual first hour.");
             first=Content().Children[0];Update(now.AddMinutes(6),"F");
-            Require(!ReferenceEquals(first,Content().Children[0]),"Unit change was skipped.");
+            Require(ReferenceEquals(first,Content().Children[0]) &&
+                Content().Children.OfType<TextBlock>().Any(label=>label.Text.EndsWith("°F")), "Unit change failed to update in place.");
             first=Content().Children[0];Update(now.AddMinutes(6),"F",data:snapshot with {Current=snapshot.Current with {TemperatureC=42}});
-            Require(!ReferenceEquals(first,Content().Children[0]),"New snapshot was skipped.");
+            Require(ReferenceEquals(first,Content().Children[0]) &&
+                Content().Children.OfType<TextBlock>().Any(label=>label.Text=="108°F"), "New snapshot failed to update in place.");
             Update(now,"C",true);first=Content().Children[0];Update(now.AddMinutes(1),"C",true);
             Require(ReferenceEquals(first,Content().Children[0]),"Offline minute tick rebuilt forecast children.");
             Require(Content().Children.OfType<TextBlock>().Any(label=>label.Text=="Offline · 1 min"),"Visible offline age was not updated.");

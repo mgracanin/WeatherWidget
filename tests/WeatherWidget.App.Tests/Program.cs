@@ -125,6 +125,7 @@ internal static partial class Program
             ("tray icon is embedded with all Windows sizes", EmbeddedIconFrames),
             ("weather artwork assets load and forecast layout has 12-hour and 5-day views", ForecastLayoutAndAssets),
             ("forecast close is safe when closing triggers deactivation or another close", ForecastCloseRegression),
+            ("forecast refresh reuses controls and replaces dynamic values", () => PerfChecks.ForecastRefresh(fixture)),
             ("unchanged presentation reuse and visible state boundaries", () => PerfChecks.PresentationReuse(fixture)),
             ("nine theme choices persist, reuse frozen artwork and repaint correctly", () => ThemeChecks.Run(fixture)),
             ("tray menu opens on the first request and refreshes checked options", TrayFirstOpen),

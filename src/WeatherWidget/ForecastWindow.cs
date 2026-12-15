@@ -24,7 +24,15 @@ internal sealed class ForecastWindow : Window
     private Native.Point resizeOrigin;
     private ScrollViewer? hoursViewport;
     private double hourOffset;
-    private TextBlock? freshnessLabel;
+    private ForecastLayout? layout;
+    private sealed record ForecastLayout(Image Background, TextBlock Condition, TextBlock Range,
+        TextBlock Temperature, TextBlock FeelsLike, TextBlock Humidity, TextBlock Wind,
+        TextBlock Freshness, StackPanel Columns, WeatherLocation[] SavedLocations)
+    {
+        internal List<ForecastColumn> Cells { get; } = new(12);
+    }
+
+    private sealed record ForecastColumn(TextBlock Heading, TextBlock Symbol, TextBlock Value, TextBlock Probability);
     private bool keepOpen;
     private (string City,bool IsLoading)? loadingState;
     private ComboBox? locationPicker;
@@ -139,76 +147,101 @@ internal sealed class ForecastWindow : Window
         var status = WeatherFreshnessPolicy.Evaluate(data, now);
         var age = status.Age;
         bool expired = !status.CanShowMeasurements;
-        var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,zone).DateTime);
         var localNow=TimeZoneInfo.ConvertTime(now,zone);
         var hourStart=new DateTimeOffset(localNow.Year,localNow.Month,localNow.Day,localNow.Hour,0,0,localNow.Offset);
-        var firstHour=showDays ? null : data.Hourly.FirstOrDefault(h=>h.TimeUtc>=hourStart)?.TimeUtc;
+        var today = DateOnly.FromDateTime(localNow.DateTime);
+        int start = 0;
+        while (!showDays && start < data.Hourly.Count && data.Hourly[start].TimeUtc < hourStart) start++;
+        DateTimeOffset? firstHour = showDays || start == data.Hourly.Count ? null : data.Hourly[start].TimeUtc;
         var nextTheme=ThemeCatalog.Get(preferences?.Theme);
         var state=new ForecastState(nextTheme.Id,UiText.Resolve(language),unit,windUnit,offline,error,showDays,expired,
             !status.CanPredict,today,firstHour,WeatherArt.Generation);
         var freshness=offline?T("Izvan mreže","Offline"):expired?T("Prestaro","Expired"):
             !status.CanPredict?T("Zastarjelo","Stale"):T("Osvježeno","Updated");
         var ageText=freshness+" · "+Math.Max(0,(int)age.TotalMinutes)+" min";
-        if(ReferenceEquals(renderedSnapshot,data) && renderedState==state)
+        // A refresh changes values. Only changes to the layout or header need a new visual tree.
+        var view = layout;
+        if (view == null || renderedSnapshot == null || renderedState is not { } previous ||
+            previous.Theme != state.Theme || previous.Language != state.Language ||
+            previous.ShowDays != showDays || previous.ArtGeneration != state.ArtGeneration ||
+            renderedSnapshot.Location != data.Location ||
+            (selectLocation != null && preferences != null && !preferences.SavedLocations.SequenceEqual(view.SavedLocations)))
         {
-            if (freshnessLabel is { } label && label.Text!=ageText) label.Text=ageText;
+            theme = nextTheme;
+            view = layout = BuildLayout(data.Location.Name);
+        }
+        else if (ReferenceEquals(renderedSnapshot, data) && renderedState == state)
+        {
+            SetText(view.Freshness, ageText);
             return;
         }
-        theme=nextTheme;resizeGrip.Foreground=theme.ForegroundBrush;
+        var image = WeatherArt.Background(data.Current.WeatherCode, data.Current.IsDay, true, theme.Id);
+        if (view.Background.Source != image) view.Background.Source = image;
+        SetText(view.Condition, expired ? T("Podaci su prestari","Weather too old") :
+            ConditionCatalog.Description(data.Current.WeatherCode, data.Current.IsDay, state.Language));
+        DailyForecast? currentDay = null;
+        for (int i = 0; i < data.Daily.Count; i++)
+            if (data.Daily[i].Date == today) { currentDay = data.Daily[i]; break; }
+        SetText(view.Range, currentDay == null || expired ? "" : "↑ "+Temp(currentDay.HighC)+"   ↓ "+Temp(currentDay.LowC));
+        SetText(view.Temperature, expired ? "—" : Temp(data.Current.TemperatureC));
+        SetText(view.FeelsLike, expired ? "—" : Temp(data.Current.FeelsLikeC));
+        SetText(view.Humidity, expired ? "—" : data.Current.Humidity+"%");
+        SetText(view.Wind, expired ? "—" : Wind(data.Current.WindKmh));
+        UpdateColumns(view, data, start, today, zone, state.Language);
+
+        SetText(view.Freshness, ageText);
+        var weatherTime=TimeZoneInfo.ConvertTime(data.Current.TimeUtc,zone).ToString("g",UiText.Culture(language));
+        var fetched=TimeZoneInfo.ConvertTime(data.FetchedAtUtc,zone).ToString("g",UiText.Culture(language));
+        view.Freshness.ToolTip=T("Vrijeme podataka: ","Weather time: ")+weatherTime+"\n"+
+            T("Dohvaćeno: ","Fetched: ")+fetched+" · "+data.TimeZoneId;
+        if (renderedState == null || renderedState.Value.Language != state.Language || renderedState.Value.Error != error)
+            ToolTip=(error==null?"":error+"\n")+T("Postotci: vjerojatnost oborina. Lokalno vrijeme odabranog grada. Povucite zaglavlje za pomicanje.","Percentages: precipitation probability. Times are local to the selected city. Drag the header to move.");
+        renderedSnapshot=data;
+        renderedState=state;
+    }
+
+    private static void SetText(TextBlock label, string value)
+    {
+        if (label.Text != value) label.Text = value;
+    }
+
+    private ForecastLayout BuildLayout(string city)
+    {
+        resizeGrip.Foreground = theme.ForegroundBrush;
         content.Children.Clear();
-        Put(new Image {Source=WeatherArt.Background(data.Current.WeatherCode,data.Current.IsDay,true,theme.Id),
-            Width=SceneWidth,Height=SceneHeight,Stretch=Stretch.Uniform},0,0);
-        Title=data.Location.Name+" — "+T("Prognoza","Forecast");
-        AddHeader(data.Location.Name);
-        Put(Label(expired?T("Podaci su prestari","Weather too old"):ConditionCatalog.Description(
-            data.Current.WeatherCode,data.Current.IsDay,UiText.Resolve(language)),13,211),30,57);
-        var currentDay=data.Daily.FirstOrDefault(d=>d.Date==today);
-        Put(Label(currentDay==null || expired?"":"↑ "+Temp(currentDay.HighC)+"   ↓ "+Temp(currentDay.LowC),12,211),30,78);
-        var temperature=Label(expired?"—":Temp(data.Current.TemperatureC),38,143);
-        temperature.TextAlignment=TextAlignment.Right;Put(temperature,247,51);
+        WeatherLocation[] savedLocations = selectLocation == null ? [] : preferences?.SavedLocations.ToArray() ?? [];
+        var background = new Image { Width=SceneWidth, Height=SceneHeight, Stretch=Stretch.Uniform };
+        Put(background, 0, 0);
+        Title = city+" — "+T("Prognoza","Forecast");
+        AddHeader(city);
+        var condition = Label("",13,211);
+        var range = Label("",12,211);
+        Put(condition,30,57);
+        Put(range,30,78);
+        var temperature=Label("",38,143);
+        temperature.TextAlignment=TextAlignment.Right;
+        Put(temperature,247,51);
         var metrics=new UniformGrid {Columns=3,Width=ContentWidth,Height=41};
-        metrics.Children.Add(Metric(T("Osjet","Feels like"),expired?"—":Temp(data.Current.FeelsLikeC)));
-        metrics.Children.Add(Metric(T("Vlažnost","Humidity"),expired?"—":data.Current.Humidity+"%"));
-        metrics.Children.Add(Metric(T("Vjetar","Wind"),expired?"—":Wind(data.Current.WindKmh)));
+        var feelsLike = AddMetric(metrics,T("Osjet","Feels like"));
+        var humidity = AddMetric(metrics,T("Vlažnost","Humidity"));
+        var wind = AddMetric(metrics,T("Vjetar","Wind"));
         Put(metrics,30,102);
         var hourly=FlatButton(T("Sljedećih 12 sati","Next 12 hours"),T("Satna prognoza","Hourly forecast"),(_,_)=>{showDays=false;Render();},!showDays);
         hourly.Width=139;Put(hourly,30,149);
         var daily=FlatButton(T("Za 5 dana","5-day forecast"),T("Dnevna prognoza","Daily forecast"),(_,_)=>{showDays=true;Render();},showDays);
         daily.Width=129;Put(daily,175,149);
-        var columns=new StackPanel {Orientation=Orientation.Horizontal};
-        if(showDays)
+        var columns = new StackPanel { Orientation = Orientation.Horizontal };
+        if (showDays)
         {
-            foreach(var day in data.Daily.Where(d=>d.Date>=today).Take(5))
-            {
-                var stack=new StackPanel {Width=72};
-                var heading=Label((day.Date==today?T("Danas","Today"):day.Date.ToString("ddd",UiText.Culture(language))),11,72);
-                heading.ToolTip=ConditionCatalog.Description(day.WeatherCode,true,UiText.Resolve(language));
-                stack.Children.Add(heading);
-                stack.Children.Add(WeatherSymbol(day.WeatherCode,true,72));
-                stack.Children.Add(Label(Temp(day.HighC).Replace(unit,"")+" / "+Temp(day.LowC).Replace(unit,""),13,72,true));
-                stack.Children.Add(Label(day.PrecipitationProbability+"%",11,72));
-                foreach (var label in stack.Children.OfType<TextBlock>()) label.TextAlignment=TextAlignment.Center;
-                columns.Children.Add(stack);
-            }
-            Put(columns,30,183);hoursViewport=null;
+            hoursViewport = null;
+            Put(columns,30,183);
         }
         else
         {
-            foreach(var hour in data.Hourly.Where(h=>h.TimeUtc>=hourStart).Take(12))
-            {
-                var stack=new StackPanel {Width=HourWidth};
-                var heading=Label(TimeZoneInfo.ConvertTime(hour.TimeUtc,zone).ToString("HH:mm"),11,HourWidth);
-                heading.ToolTip=ConditionCatalog.Description(hour.WeatherCode,hour.IsDay,UiText.Resolve(language));
-                stack.Children.Add(heading);
-                stack.Children.Add(WeatherSymbol(hour.WeatherCode,hour.IsDay,HourWidth));
-                stack.Children.Add(Label(Temp(hour.TemperatureC),13,HourWidth,true));
-                stack.Children.Add(Label(hour.PrecipitationProbability+"%",11,HourWidth));foreach (var label in stack.Children.OfType<TextBlock>()) label.TextAlignment=TextAlignment.Center;
-                columns.Children.Add(stack);
-            }
             var viewer=new ScrollViewer {Content=columns,Width=ContentWidth,Height=74,HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,
                 VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,CanContentScroll=false,PanningMode=PanningMode.HorizontalOnly};
             var savedOffset=hourOffset;
-            hoursViewport=viewer;viewer.ScrollChanged+=(_,_)=>hourOffset=viewer.HorizontalOffset;
+            hoursViewport=viewer;viewer.ScrollChanged+=(_,_)=> { if (hoursViewport == viewer) hourOffset=viewer.HorizontalOffset; };
             viewer.Loaded+=(_,_)=>viewer.ScrollToHorizontalOffset(savedOffset);
             viewer.PreviewMouseWheel+=(_,e)=>{viewer.ScrollToHorizontalOffset(viewer.HorizontalOffset-(e.Delta>0?HourWidth*3:-HourWidth*3));e.Handled=true;};
             Put(viewer,30,183);
@@ -216,23 +249,83 @@ internal sealed class ForecastWindow : Window
             var next=FlatButton("›",T("Kasniji sati","Later hours"),(_,_)=>hoursViewport?.ScrollToHorizontalOffset((hoursViewport?.HorizontalOffset??0)+ContentWidth));
             previous.Width=34;next.Width=34;previous.FontSize=21;next.FontSize=21;Put(previous,316,149);Put(next,356,149);
         }
-        var weatherTime=TimeZoneInfo.ConvertTime(data.Current.TimeUtc,zone).ToString("g",UiText.Culture(language));
-        var fetched=TimeZoneInfo.ConvertTime(data.FetchedAtUtc,zone).ToString("g",UiText.Culture(language));
-        var ageLabel=freshnessLabel=Label(ageText,11,177);
-        ageLabel.ToolTip=T("Vrijeme podataka: ","Weather time: ")+weatherTime+"\n"+
-            T("Dohvaćeno: ","Fetched: ")+fetched+" · "+data.TimeZoneId;
-        Put(ageLabel,30,265);
+        var freshnessLabel = Label("",11,177);
+        Put(freshnessLabel,30,265);
         var source=FlatButton("Open-Meteo · CC BY 4.0 ↗","Open-Meteo.com",(_,_)=>OpenProvider());
         source.Width=160;source.Height=20;source.FontSize=10;Put(source,206,261);
-        ToolTip=(error==null?"":error+"\n")+T("Postotci: vjerojatnost oborina. Lokalno vrijeme odabranog grada. Povucite zaglavlje za pomicanje.","Percentages: precipitation probability. Times are local to the selected city. Drag the header to move.");
-        renderedSnapshot=data;renderedState=state;
+        return new ForecastLayout(background, condition, range, temperature, feelsLike, humidity, wind,
+            freshnessLabel, columns, savedLocations);
     }
+
+    private void UpdateColumns(ForecastLayout view, WeatherSnapshot data, int start, DateOnly today, TimeZoneInfo zone, string lang)
+    {
+        int count = 0;
+        var culture = UiText.Culture(lang);
+        if (showDays)
+        {
+            foreach (var day in data.Daily)
+            {
+                if (day.Date < today) continue;
+                UpdateColumn(view, count++, day.Date == today ? T("Danas","Today") : day.Date.ToString("ddd",culture),
+                    day.WeatherCode, true, Temp(day.HighC).Replace(unit,"")+" / "+Temp(day.LowC).Replace(unit,""),
+                    day.PrecipitationProbability, lang);
+                if (count == 5) break;
+            }
+        }
+        else
+        {
+            for (int i = start; i < data.Hourly.Count && count < 12; i++)
+            {
+                var hour = data.Hourly[i];
+                UpdateColumn(view, count++, TimeZoneInfo.ConvertTime(hour.TimeUtc,zone).ToString("HH:mm"),
+                    hour.WeatherCode, hour.IsDay, Temp(hour.TemperatureC), hour.PrecipitationProbability, lang);
+            }
+        }
+        if (count < view.Cells.Count)
+        {
+            view.Columns.Children.RemoveRange(count, view.Cells.Count - count);
+            view.Cells.RemoveRange(count, view.Cells.Count - count);
+        }
+    }
+
+    private void UpdateColumn(ForecastLayout view, int index, string title, int code, bool isDay, string value, int probability, string lang)
+    {
+        if (index == view.Cells.Count)
+        {
+            double width = showDays ? 72 : HourWidth;
+            var stack = new StackPanel { Width = width };
+            TextBlock Add(double size, bool bold = false)
+            {
+                var label = Label("", size, width, bold);
+                label.TextAlignment = TextAlignment.Center;
+                stack.Children.Add(label);
+                return label;
+            }
+            view.Cells.Add(new ForecastColumn(Add(11), Add(17), Add(13, true), Add(11)));
+            view.Columns.Children.Add(stack);
+        }
+        var cell = view.Cells[index];
+        SetText(cell.Heading, title);
+        SetText(cell.Symbol, Symbol(code, isDay));
+        SetText(cell.Value, value);
+        SetText(cell.Probability, probability+"%");
+        var description = ConditionCatalog.Description(code, isDay, lang);
+        if ((string?)cell.Symbol.ToolTip != description)
+        {
+            cell.Heading.ToolTip = cell.Symbol.ToolTip = description;
+            System.Windows.Automation.AutomationProperties.SetName(cell.Symbol, description);
+        }
+    }
+
     internal void ShowLoadingLocation(string city,bool isLoading)
     {
         if (loadingState==(city,isLoading)) return;
         loadingState=(city,isLoading);
         snapshot=null;
         renderedSnapshot=null;
+        renderedState=null;
+        hoursViewport=null;
+        layout = null;
         hourOffset=0;
         content.Children.Clear();
         Put(new Image {Source=WeatherArt.Background(-1,true,true,theme.Id),Width=SceneWidth,Height=SceneHeight},0,0);
@@ -289,35 +382,32 @@ internal sealed class ForecastWindow : Window
         close.Width=28;close.FontSize=22;Put(close,362,24);
     }
 
-    private TextBlock WeatherSymbol(int code,bool isDay,double width)
-    {
-        var label=Label(Symbol(code,isDay),17,width);
-        var description=ConditionCatalog.Description(code,isDay,UiText.Resolve(language));
-        label.ToolTip=description;
-        System.Windows.Automation.AutomationProperties.SetName(label,description);
-        return label;
-    }
-
     private void OpenProvider()
     {
         try {System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://open-meteo.com/"){UseShellExecute=true});}
         catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {AppSettings.Log("Cannot open provider: "+ex.Message);}
     }
-    private StackPanel Metric(string title,string value)
+    private TextBlock AddMetric(UniformGrid metrics, string title)
     {
-        var stack=new StackPanel();stack.Children.Add(Label(title,11,120));stack.Children.Add(Label(value,15,120,true));return stack;
+        var stack = new StackPanel();
+        stack.Children.Add(Label(title,11,120));
+        var value = Label("",15,120,true);
+        stack.Children.Add(value);
+        metrics.Children.Add(stack);
+        return value;
     }
     private Button FlatButton(string text,string name,RoutedEventHandler action,bool selected=false)
     {
         var button=UiChrome.FlatButton(text,name,action);
-        button.FontFamily=new FontFamily("Segoe UI");button.FontSize=12;button.Foreground=theme.ForegroundBrush;
+        button.FontFamily=FontFamily;button.FontSize=12;button.Foreground=theme.ForegroundBrush;
         button.Background=selected?theme.SelectionBrush:Brushes.Transparent;
         button.BorderBrush=selected?theme.AccentBrush:Brushes.Transparent;
         button.BorderThickness=new Thickness(0,0,0,selected?1:0);
         button.Padding=new Thickness(0);button.Height=28;button.Cursor=Cursors.Hand;
         return button;
-    }    private static string Symbol(int code,bool day)=>code switch {0=>day?"☀":"☾",1 or 2 or 3=>"☁",45 or 48=>"≋",>=71 and <=77 or 85 or 86=>"❄",95 or 96 or 99=>"ϟ",>=51 and <=67 or >=80 and <=82=>"☂",_=>"—"};
+    }
+    private static string Symbol(int code,bool day)=>code switch {0=>day?"☀":"☾",1 or 2 or 3=>"☁",45 or 48=>"≋",>=71 and <=77 or 85 or 86=>"❄",95 or 96 or 99=>"ϟ",>=51 and <=67 or >=80 and <=82=>"☂",_=>"—"};
     private void Put(FrameworkElement item,double x,double y){Canvas.SetLeft(item,x);Canvas.SetTop(item,y);content.Children.Add(item);}
     private TextBlock Label(string value,double size,double width,bool bold=false)=>new(){Text=value,Width=width,FontSize=size,
         Foreground=theme.ForegroundBrush,FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,TextTrimming=TextTrimming.CharacterEllipsis,
