@@ -8,6 +8,62 @@ using WeatherWidget.Core;
 internal static class SettingsChecks
 {
     private static void Check(bool ok,string message){if(!ok)throw new Exception(message);}
+    public static Task Reapply()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        var live = new AppSettings { Language = "en" };
+        var owner = new SettingsCoordinator(live, _ => { }, path, _ => { });
+        var edit = owner.BeginEdit();
+        using var client = new WeatherClient();
+        var window = new SettingsWindow(edit.Draft, client, draft => edit.Apply(out _, out _), () => { });
+        try
+        {
+            var apply = Descendants<Button>(window).Single(button => Equals(button.Content, "Apply"));
+            owner.SetScale(1.75);
+            owner.SetLocked(true);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Field<Slider>(window, "cardScale").Value == 1.75 && Field<CheckBox>(window, "locked").IsChecked == true,
+                "Controls did not reflect the merged values.");
+            Field<ComboBox>(window, "themeChoice").SelectedValue = "forest";
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var saved = AppSettings.Load(path);
+            Check(saved.Locked && saved.Scale == 1.75 && saved.Theme == "forest", "Second Apply reverted a runtime change.");
+        }
+        finally { window.Close(); File.Delete(path); }
+        return Task.CompletedTask;
+    }
+
+    public static Task Merge()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            var live = new AppSettings();
+            var owner = new SettingsCoordinator(live, _ => { }, path, _ => { });
+            var edit = owner.BeginEdit();
+            Check(owner.SetScale(1.7) && owner.SetScale(1.2, true) && owner.SetLocked(true), "Runtime changes failed.");
+            Check(owner.SelectLocation(new("Split", 43.5, 16.4), out var error), error);
+            owner.UpdatePlacement(-200, 80);
+            edit.Draft.Theme = "forest";
+            Check(edit.Apply(out var effects, out error) && !effects.City, "Unedited city triggered refresh.");
+            var saved = AppSettings.Load(path);
+            Check(saved.Theme == "forest" && saved.Scale == 1.7 && saved.DetailScale == 1.2 &&
+                saved.Locked && saved.CityName == "Split" && saved.Left == -200, "Lost concurrent change.");
+            Check(edit.Draft.Locked && edit.Draft.Scale == 1.7, "Editor was not rebased.");
+            owner.SetScale(2);
+            edit.Draft.Locked = false;
+            edit.Draft.DetailScale = 1.4;
+            owner.SetScale(1.6, true);
+            SavedLocations.Select(edit.Draft, new("Rijeka", 45.3, 14.4));
+            Check(edit.Apply(out effects, out error) && effects.City, "Edited location not applied.");
+            Check(!live.Locked && live.Scale == 2 && live.DetailScale == 1.4 && live.CityName == "Rijeka", "Second Apply failed.");
+            var blocked = new SettingsCoordinator(live, _ => { }, Path.GetDirectoryName(path), _ => { });
+            Check(!blocked.SetLocked(true) && !live.Locked && !blocked.SetScale(3) && live.Scale == 2, "Failed save changed preferences.");
+        }
+        finally { File.Delete(path); }
+        return Task.CompletedTask;
+    }
+
     public static Task Persistence()
     {
         var directory=Path.Combine(Path.GetTempPath(),"WidgetSettings-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(directory);
@@ -33,6 +89,14 @@ internal static class SettingsChecks
             Check(loaded.Locked&&!loaded.SnapToEdges&&loaded.AlwaysOnTop&&loaded.StartWithWindows&&loaded.WeatherNotifications&&loaded.QuietHours&&loaded.QuietStart==23&&loaded.QuietEnd==8,"Desktop/notification choices did not persist.");
             Check(loaded.Left==-200&&loaded.Top==70&&loaded.AlertHistory.ContainsKey("rain")&&loaded.AlertLocation=="original","Apply overwrote live placement/history with stale draft state.");
             Check(live.Theme==loaded.Theme&&live.Scale==loaded.Scale,"Apply did not update running preferences.");
+            foreach (var (card, detail) in new[] { (.5, .8), (3d, 2d) })
+            {
+                draft.Scale = card;
+                draft.DetailScale = detail;
+                Check(SettingsChanges.Commit(live, draft, _ => { }, out error, path, _ => { }), error);
+                loaded = AppSettings.Load(path, _ => { });
+                Check(loaded.Scale == card && loaded.DetailScale == detail, "Scale limit lost on restart.");
+            }
             registrations.Clear();SettingsChanges.Commit(live,draft,value=>registrations.Add(value),out _,path,_=>{});
             Check(registrations.Count==0,"Unchanged startup preference rewrote the registry.");
         }
@@ -75,6 +139,8 @@ internal static class SettingsChecks
             var aboutText=string.Join(" ",Descendants<TextBlock>(about).Select(text=>text.Text));
             Check(aboutText.Contains(typeof(App).Assembly.GetName().Version!.ToString(3)) && aboutText.Contains("CC BY 4.0"),"About version or credits missing.");
             Check(Descendants<TextBlock>(about).SelectMany(text=>text.Inlines.OfType<System.Windows.Documents.Hyperlink>()).Count()==8,"About links missing.");
+            Check(Field<Slider>(window,"cardScale") is { Minimum: .5, Maximum: 3 }, "Unexpected card scale range.");
+            Check(Field<Slider>(window,"detailScale") is { Minimum: .8, Maximum: 2 }, "Unexpected forecast scale range.");
             Check(Field<Slider>(window,"cardScale").Value==1.37,"Editor rounded an existing custom size.");
             Field<ComboBox>(window,"themeChoice").SelectedValue="forest";
             Check(Field<ComboBox>(window,"themeChoice").Text=="Forest","Selected theme label is blank.");

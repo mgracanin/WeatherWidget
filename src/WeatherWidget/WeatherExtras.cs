@@ -6,8 +6,7 @@ internal sealed record WeatherNotice(string Kind, string Message);
 internal static class WeatherExtras
 {
     public static bool IsFresh(WeatherSnapshot data, DateTimeOffset now) =>
-        now - data.FetchedAtUtc < TimeSpan.FromHours(1) && now - data.Current.TimeUtc < TimeSpan.FromHours(1)
-        && data.FetchedAtUtc <= now.AddMinutes(5) && data.Current.TimeUtc <= now.AddMinutes(5);
+        WeatherFreshnessPolicy.Evaluate(data, now).CanPredict;
 
     // Hourly forecasts cannot promise minute-by-minute rain onset.
     public static string RainSoon(WeatherSnapshot data, DateTimeOffset now, string language)

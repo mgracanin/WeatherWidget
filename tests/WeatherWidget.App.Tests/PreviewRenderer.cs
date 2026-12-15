@@ -26,7 +26,7 @@ internal static class PreviewRenderer
         var cache=await workspace.WriteCacheAsync(sample);
         using var http=new HttpClient(new NoNetworkHandler());
         using var client=new WeatherClient(http);
-        using var controller=new WeatherController(settings,Dispatcher.CurrentDispatcher,client,cache,_=>{});
+        using var controller=new WeatherController(settings,new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher),client,cache,_=>{});
         SetAppState(app,settings,controller);
         var widget=new WidgetWindow(app);
         var forecast=new ForecastWindow();
@@ -118,7 +118,7 @@ internal static class PreviewRenderer
             var cachePath = await workspace.WriteCacheAsync(snapshot);
             using var http = new HttpClient(new NoNetworkHandler());
             using var client = new WeatherClient(http);
-            var controller = new WeatherController(settings, Dispatcher.CurrentDispatcher, client, cachePath, _ => { });
+            var controller = new WeatherController(settings, new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher), client, cachePath, _ => { });
             WidgetWindow? window = null;
             try
             {
@@ -206,7 +206,7 @@ internal static class PreviewRenderer
         var cachePath = await workspace.WriteCacheAsync(snapshot);
         using var http = new HttpClient(new NoNetworkHandler());
         using var client = new WeatherClient(http);
-        var controller = new WeatherController(settings, Dispatcher.CurrentDispatcher, client, cachePath, _ => { });
+        var controller = new WeatherController(settings, new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher), client, cachePath, _ => { });
         WidgetWindow? window = null;
         try
         {

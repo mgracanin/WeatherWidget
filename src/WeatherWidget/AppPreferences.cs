@@ -13,27 +13,25 @@ public sealed partial class App
             if(settingsWindow.WindowState==WindowState.Minimized) settingsWindow.WindowState=WindowState.Normal;
             settingsWindow.Activate();return;
         }
-        var window=new SettingsWindow(Settings.CreateDraft(),Weather.Client,ApplySettings,ShowStatus);
+        var edit = Preferences.BeginEdit();
+        var window = new SettingsWindow(edit.Draft, weatherClient, _ => ApplySettings(edit), ShowStatus);
         settingsWindow=window;
         window.Closed+=(_,_)=>{if(ReferenceEquals(settingsWindow,window)) settingsWindow=null;};
         window.LanguageApplied+=()=>{window.Close();ShowSettings();};
         window.Show();
     }
-    private bool ApplySettings(AppSettings draft)
+    private bool ApplySettings(SettingsCoordinator.Edit edit)
     {
-        bool host=Settings.AlwaysOnTop!=draft.AlwaysOnTop;
-        bool city=Settings.Latitude!=draft.Latitude || Settings.Longitude!=draft.Longitude || Settings.CityName!=draft.CityName;
-        bool notifications=Settings.WeatherNotifications!=draft.WeatherNotifications;
-        if(!SettingsChanges.Commit(Settings,draft,ConfigureStartup,out var error))
+        if (!edit.Apply(out var changes, out var error))
         {
             AppSettings.Log("Settings were not applied: "+error);
             MessageBox.Show(settingsWindow!,Text("Postavke nisu spremljene. ","Settings were not saved. ")+error,
                 Text("Postavke","Settings"),MessageBoxButton.OK,MessageBoxImage.Error);
             return false;
         }
-        if(city) {CloseForecast();_ = RefreshWeather(true);}
-        else if(notifications) lastNotificationSnapshot=null;
-        PreferenceChanged(host);
+        if(changes.City) {CloseForecast();_ = RefreshWeather(true);}
+        else if(changes.Notifications) lastNotificationSnapshot=null;
+        PreferenceChanged(changes.Host);
         return true;
     }
     private static void ConfigureStartup(bool enabled)

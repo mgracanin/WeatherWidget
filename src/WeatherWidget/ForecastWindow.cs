@@ -34,13 +34,13 @@ internal sealed class ForecastWindow : Window
     private readonly record struct ForecastState(string Theme,string Language, string Unit, string WindUnit, bool Offline,
         string? Error, bool ShowDays, bool Expired, bool Stale, DateOnly Today, DateTimeOffset? FirstHour, int ArtGeneration);
 
-    public ForecastWindow(AppSettings? preferences=null, Action<WeatherLocation>? selectLocation=null)
+    public ForecastWindow(AppSettings? preferences=null, Action<WeatherLocation>? selectLocation=null, Func<double, bool>? saveScale=null)
     {
         this.preferences=preferences;
         this.selectLocation=selectLocation;
         theme=ThemeCatalog.Get(preferences?.Theme);
         language=preferences?.Language ?? "system";
-        var scale=Math.Clamp(preferences?.DetailScale ?? 1,.8,2);
+        var scale=Math.Clamp(preferences?.DetailScale ?? 1, AppSettings.MinDetailScale, AppSettings.MaxDetailScale);
         Title="WeatherWidget — Forecast";Width=SceneWidth*scale;Height=SceneHeight*scale;
         SetWindowIcon();
         WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
@@ -61,13 +61,17 @@ internal sealed class ForecastWindow : Window
             double dx=(cursor.X-resizeOrigin.X)/dpi.DpiScaleX;
             double dy=(cursor.Y-resizeOrigin.Y)/dpi.DpiScaleY*SceneWidth/SceneHeight;
             double delta=Math.Abs(dx)>=Math.Abs(dy)?dx:dy;
-            double next=Math.Clamp(resizeWidth+delta,SceneWidth*.8,SceneWidth*2);
+            double next=Math.Clamp(resizeWidth+delta,SceneWidth * AppSettings.MinDetailScale, SceneWidth * AppSettings.MaxDetailScale);
             Width=next;Height=resizeHeight*(next/resizeWidth);
         };
         thumb.DragCompleted += (_,_) =>
         {
             resizing=false;
-            if (preferences != null) { preferences.DetailScale=Width/SceneWidth;preferences.Save(); }
+            if (saveScale != null && !saveScale(Width / SceneWidth))
+            {
+                Width = resizeWidth;
+                Height = resizeHeight;
+            }
             FinishManipulation();
         };
         Content=new Viewbox { Child=scene,Stretch=Stretch.Uniform };
@@ -132,17 +136,18 @@ internal sealed class ForecastWindow : Window
         if(closing || snapshot is not {} data) return;
         var now=nowUtc ?? DateTimeOffset.UtcNow;
         var zone=TimeZoneInfo.FindSystemTimeZoneById(data.TimeZoneId);
-        var age=now-(data.Current.TimeUtc<data.FetchedAtUtc?data.Current.TimeUtc:data.FetchedAtUtc);
-        bool expired=age>=TimeSpan.FromHours(6);
+        var status = WeatherFreshnessPolicy.Evaluate(data, now);
+        var age = status.Age;
+        bool expired = !status.CanShowMeasurements;
         var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now,zone).DateTime);
         var localNow=TimeZoneInfo.ConvertTime(now,zone);
         var hourStart=new DateTimeOffset(localNow.Year,localNow.Month,localNow.Day,localNow.Hour,0,0,localNow.Offset);
         var firstHour=showDays ? null : data.Hourly.FirstOrDefault(h=>h.TimeUtc>=hourStart)?.TimeUtc;
         var nextTheme=ThemeCatalog.Get(preferences?.Theme);
         var state=new ForecastState(nextTheme.Id,UiText.Resolve(language),unit,windUnit,offline,error,showDays,expired,
-            age>=TimeSpan.FromHours(1),today,firstHour,WeatherArt.Generation);
+            !status.CanPredict,today,firstHour,WeatherArt.Generation);
         var freshness=offline?T("Izvan mreže","Offline"):expired?T("Prestaro","Expired"):
-            age>=TimeSpan.FromHours(1)?T("Zastarjelo","Stale"):T("Osvježeno","Updated");
+            !status.CanPredict?T("Zastarjelo","Stale"):T("Osvježeno","Updated");
         var ageText=freshness+" · "+Math.Max(0,(int)age.TotalMinutes)+" min";
         if(ReferenceEquals(renderedSnapshot,data) && renderedState==state)
         {

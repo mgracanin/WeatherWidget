@@ -56,6 +56,25 @@ internal static class ExtraChecks
         Check(EdgeSnap.Position(500,500,2000,1200,0,0,1920,1080,12)==(0,0),"Oversized window failed.");
         return Task.CompletedTask;
     }
+    public static Task TrayExpiry()
+    {
+        var settings = new AppSettings { Language = "en" };
+        var data = Sample();
+        foreach (bool offline in new[] { false, true })
+        {
+            var stale = App.BuildTrayText(settings, data, offline, Now.AddMinutes(359));
+            Check(stale.Contains("8°C") && stale.Contains(offline ? "Offline" : "Stale"), "Stale readings hidden too early.");
+            var expired = App.BuildTrayText(settings, data, offline, Now.AddMinutes(360));
+            Check(!expired.Contains("°") && expired.Contains("Expired"), "Expired measurements in tray: " + expired);
+            Check(expired.Contains("Offline") == offline, "Connectivity lost on expiry.");
+        }
+        settings.Language = "hr";
+        settings.CityName = new string('x', 100);
+        var cached = App.BuildTrayText(settings, data with { FetchedAtUtc = Now.AddHours(6) }, true, Now.AddHours(6));
+        Check(cached.Length <= 63 && cached.Contains("Prestaro") && !cached.Contains("°"), "Old observation with recent download.");
+        return Task.CompletedTask;
+    }
+
     public static Task TrayTooltip()
     {
         var settings=new AppSettings {CityName=new string('x',120),Language="en"};

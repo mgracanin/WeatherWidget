@@ -182,12 +182,11 @@ public sealed partial class WidgetWindow : Window
     }    private void RestorePosition()
     {
         var work=Forms.Screen.PrimaryScreen!.WorkingArea;
+        var left = app.Settings.Left ?? work.Right - 260;
+        var top = app.Settings.Top ?? work.Top + 48;
         if (app.Settings.Left is null || app.Settings.Top is null)
-        {
-            app.Settings.Left ??= work.Right-260; app.Settings.Top ??= work.Top+48;
-            app.Settings.Save();
-        }
-        MoveScreen((int)app.Settings.Left.Value, (int)app.Settings.Top.Value);
+            app.Preferences.UpdatePlacement(left, top);
+        MoveScreen((int)left, (int)top);
         RecoverOnScreen();
     }
     public void RecoverOnScreen()
@@ -236,7 +235,7 @@ public sealed partial class WidgetWindow : Window
     public void SavePosition()
     {
         if (app.Settings.Locked || !IsNativeWindowAlive || !Native.GetWindowRect(handle, out var rect)) return;
-        app.Settings.Left=rect.Left; app.Settings.Top=rect.Top; app.Settings.Save();
+        app.Preferences.UpdatePlacement(rect.Left, rect.Top);
     }
     private void BeginDrag(object sender, MouseButtonEventArgs e)
     {

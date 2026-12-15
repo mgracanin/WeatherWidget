@@ -7,6 +7,7 @@ var checks = new (string Name, Func<Task> Run)[]
 {
     ("temperature conversion and formatting", TestTemperature),
     ("freshness boundaries", TestFreshness),
+    ("snapshot age, expiry and clock skew", TestSnapshotAge),
     ("condition artwork and bilingual descriptions", TestConditions),
     ("forecast parsing, UTC epochs, and full forecast ranges", TestFetch),
     ("invalid and truncated provider data", TestInvalidData),
@@ -46,6 +47,28 @@ static Task TestFreshness()
     Equal(WeatherFreshness.Stale, WeatherFreshnessPolicy.Get(now.AddHours(-1), now));
     Equal(WeatherFreshness.Expired, WeatherFreshnessPolicy.Get(now.AddHours(-6), now));
     Equal(WeatherFreshness.Current, WeatherFreshnessPolicy.Get(now.AddHours(1), now));
+    return Task.CompletedTask;
+}
+
+static Task TestSnapshotAge()
+{
+    var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+    WeatherStatus Evaluate(int fetchedMinutes, int observedMinutes) =>
+        WeatherFreshnessPolicy.Evaluate(new WeatherSnapshot(new("Zagreb", 45.8, 16),
+            now.AddMinutes(-fetchedMinutes), "Europe/Zagreb",
+            new(now.AddMinutes(-observedMinutes), 8, 6, 80, 10, 3, true), [], []), now);
+    foreach (var minutes in new[] { 59, 60, 359, 360 })
+    {
+        var status = Evaluate(0, minutes);
+        Equal(status, Evaluate(minutes, 0));
+        Equal(TimeSpan.FromMinutes(minutes), status.Age);
+        Equal(minutes < 60, status.CanPredict);
+        Equal(minutes < 360, status.CanShowMeasurements);
+    }
+    Equal(TimeSpan.Zero, Evaluate(-5, -5).Age);
+    Equal(true, Evaluate(-5, 0).CanPredict);
+    Equal(false, Evaluate(-6, 0).TimestampsValid);
+    Equal(false, Evaluate(0, -6).CanPredict);
     return Task.CompletedTask;
 }
 

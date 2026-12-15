@@ -9,7 +9,13 @@ if(-not(Test-Path $baseline)){git worktree add --detach $baseline $BaselineRef;i
 $expected=git rev-parse $BaselineRef
 $actual=git -C $baseline rev-parse HEAD
 if($actual -ne $expected){throw 'Existing baseline checkout has a different commit; refusing to overwrite it.'}
-Copy-Item tests\WeatherWidget.App.Tests\PreviewRenderer.cs (Join-Path $baseline 'tests\WeatherWidget.App.Tests\PreviewRenderer.cs')
+$renderer='tests\WeatherWidget.App.Tests\PreviewRenderer.cs'
+$source=[IO.File]::ReadAllText((Join-Path $root $renderer))
+# Before WW-OPT-06 the controller constructed its scheduler from a dispatcher.
+if(-not (Test-Path (Join-Path $baseline 'src\WeatherWidget\RefreshScheduler.cs'))){
+    $source=$source.Replace('new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher)','Dispatcher.CurrentDispatcher')
+}
+[IO.File]::WriteAllText((Join-Path $baseline $renderer),$source)
 $program=Join-Path $baseline 'tests\WeatherWidget.App.Tests\Program.cs'
 $text=[IO.File]::ReadAllText($program)
 if(-not $text.Contains('_ = PreviewRenderer.FixtureApp;')){$text=$text.Replace('        fixture = File.ReadAllText(FixturePath);',"        _ = PreviewRenderer.FixtureApp;`r`n        fixture = File.ReadAllText(FixturePath);")}

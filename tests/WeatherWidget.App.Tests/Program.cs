@@ -107,6 +107,10 @@ internal static class Program
     {
         var tests = new (string Name, Func<Task> Run)[]
         {
+            ("dispatcher scheduler posts from background and replaces pending timer", DispatcherScheduling),
+            ("injected timeout cancels refresh and schedules retry", RefreshTimeout),
+            ("refresh schedule, retries, recovery and disposal", RefreshSchedule),
+            ("cache clock tolerance and failed replacement", CacheClock),
             ("matching cache loads offline and mismatching coordinates are ignored", CacheCoordinateMatch),
             ("corrupt and schema-invalid caches are ignored", InvalidCachesAreIgnored),
             ("HTTP failure preserves the previous snapshot", FailurePreservesSnapshot),
@@ -127,7 +131,10 @@ internal static class Program
             ("notification opt-in, quiet hours, persisted cooldown and city changes", ExtraChecks.Notifications),
             ("edge snapping across negative and oversized monitor bounds", ExtraChecks.Snapping),
             ("resume recovery preserves the preferred position across temporary display changes", PlacementRecovery),
+            ("expired tray readings are hidden online and offline", ExtraChecks.TrayExpiry),
             ("bounded localized tray tooltip with units and offline status", ExtraChecks.TrayTooltip),
+            ("editor resynchronizes controls after a concurrent resize and lock", SettingsChecks.Reapply),
+            ("editor merges concurrent changes and rebases after apply", SettingsChecks.Merge),
             ("all editor preferences persist without overwriting placement or alerts", SettingsChecks.Persistence),
             ("save/startup failures leave live settings unchanged and roll back registration", SettingsChecks.SaveFailures),
             ("settings controls apply draft choices, cancel edits and retain failed saves", SettingsChecks.Editor),
@@ -164,6 +171,111 @@ internal static class Program
         Equal(1, closingCount);
         Equal(1, closedCount);
     }
+    private sealed class ManualScheduler : IRefreshScheduler
+    {
+        public TimeSpan Delay { get; private set; }
+        public Func<Task>? Pending { get; private set; }
+        public Func<Task>? Posted { get; private set; }
+        public void Schedule(TimeSpan delay, Func<Task> refresh) { Delay = delay; Pending = refresh; }
+        public void Post(Func<Task> refresh) => Posted = refresh;
+        public void Dispose() => Pending = null;
+    }
+
+    private static async Task DispatcherScheduling()
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        using var scheduler = new DispatcherRefreshScheduler(dispatcher);
+        var posted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Task.Run(() => scheduler.Post(() =>
+        {
+            posted.TrySetResult(dispatcher.CheckAccess());
+            return Task.CompletedTask;
+        }));
+        True(await posted.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        var fired = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        scheduler.Schedule(TimeSpan.Zero, () => { fired.TrySetResult(false); return Task.CompletedTask; });
+        scheduler.Schedule(TimeSpan.FromMilliseconds(10), () =>
+        {
+            fired.TrySetResult(dispatcher.CheckAccess());
+            return Task.CompletedTask;
+        });
+        True(await fired.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    private sealed class TimeoutClock : TimeProvider
+    {
+        public TimeSpan Delay { get; private set; }
+        public Action? Fire { get; private set; }
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Delay = dueTime;
+            Fire = () => callback(state);
+            return new System.Threading.Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
+        }
+    }
+
+    private static async Task RefreshTimeout()
+    {
+        using var workspace = new TestWorkspace();
+        var scheduler = new ManualScheduler();
+        var clock = new TimeoutClock();
+        var handler = new BlockingHandler();
+        using var http = new HttpClient(handler);
+        using var client = new WeatherClient(http);
+        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { }, clock);
+        var pending = controller.RefreshAsync();
+        await handler.RequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Equal(TimeSpan.FromSeconds(25), clock.Delay);
+        clock.Fire!();
+        await pending.WaitAsync(TimeSpan.FromSeconds(3));
+        True(handler.CancellationObserved.Task.IsCompleted && controller.Offline && !controller.IsLoading);
+        True(controller.Error?.Contains("timed out") == true);
+        Equal(TimeSpan.FromMinutes(1), scheduler.Delay);
+    }
+
+    private static async Task RefreshSchedule()
+    {
+        using var workspace = new TestWorkspace();
+        var scheduler = new ManualScheduler();
+        int calls = 0;
+        using var http = new HttpClient(new FixtureHandler(_ =>
+            ++calls <= 6 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Ok(fixture)));
+        using var client = new WeatherClient(http);
+        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { });
+        Equal(TimeSpan.FromMinutes(15), scheduler.Delay);
+        foreach (var seconds in new[] { 60, 120, 240, 480, 900, 900 })
+        {
+            await scheduler.Pending!();
+            True(controller.Offline && !controller.IsLoading);
+            Equal(TimeSpan.FromSeconds(seconds), scheduler.Delay);
+        }
+        controller.ScheduleRefresh();
+        await scheduler.Posted!();
+        True(!controller.Offline && controller.Snapshot != null && File.Exists(workspace.CachePath));
+        Equal(TimeSpan.FromMinutes(15), scheduler.Delay);
+        controller.ScheduleRefresh();
+        controller.Dispose();
+        True(scheduler.Pending == null);
+        await scheduler.Posted!();
+        Equal(7, calls);
+    }
+
+    private static async Task CacheClock()
+    {
+        using var workspace = new TestWorkspace();
+        var logs = new List<string>();
+        var cache = new WeatherCache(workspace.CachePath, logs.Add);
+        var data = await BuildFixtureSnapshot();
+        var now = data.FetchedAtUtc;
+        cache.Save(data);
+        True(cache.Load(data.Location, now.AddMinutes(-5)) != null);
+        True(cache.Load(data.Location, now.AddMinutes(-6)) == null);
+        Directory.CreateDirectory(workspace.CachePath + ".tmp");
+        cache.Save(data with { FetchedAtUtc = now.AddMinutes(1) });
+        Equal(now, cache.Load(data.Location, now)!.FetchedAtUtc);
+        True(logs.Any(x => x.Contains("Cache save failed")));
+    }
+
     private static async Task CacheCoordinateMatch()
     {
         var snapshot = await BuildFixtureSnapshot();
@@ -551,7 +663,7 @@ internal static class Program
     {
         var http = new HttpClient(handler);
         var weather = new WeatherClient(http);
-        var controller = new WeatherController(settings, Dispatcher.CurrentDispatcher, weather, cachePath, _ => { });
+        var controller = new WeatherController(settings, new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher), weather, cachePath, _ => { });
         return new ControllerHarness(controller, http, settings);
     }
 

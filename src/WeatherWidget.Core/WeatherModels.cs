@@ -43,12 +43,30 @@ public static class TemperatureFormatter
 
 public enum WeatherFreshness { Current, Stale, Expired }
 
+public readonly record struct WeatherStatus(TimeSpan Age, WeatherFreshness Freshness, bool TimestampsValid)
+{
+    public bool CanShowMeasurements => Freshness != WeatherFreshness.Expired;
+    public bool CanPredict => TimestampsValid && Freshness == WeatherFreshness.Current;
+}
+
 public static class WeatherFreshnessPolicy
 {
-    public static WeatherFreshness Get(DateTimeOffset fetchedAtUtc, DateTimeOffset nowUtc)
+    public static WeatherStatus Evaluate(WeatherSnapshot snapshot, DateTimeOffset now)
     {
-        var age = nowUtc.ToUniversalTime() - fetchedAtUtc.ToUniversalTime();
-        if (age < TimeSpan.Zero) age = TimeSpan.Zero;
+        var fetched = snapshot.FetchedAtUtc;
+        var observed = snapshot.Current.TimeUtc;
+        var oldest = observed < fetched ? observed : fetched;
+        var age = oldest > now ? TimeSpan.Zero : now - oldest;
+        var tolerance = TimeSpan.FromMinutes(5);
+        bool valid = oldest != default && fetched - now <= tolerance && observed - now <= tolerance;
+        return new WeatherStatus(age, Classify(age), valid);
+    }
+
+    public static WeatherFreshness Get(DateTimeOffset fetchedAtUtc, DateTimeOffset nowUtc)
+        => Classify(nowUtc - fetchedAtUtc);
+
+    private static WeatherFreshness Classify(TimeSpan age)
+    {
         if (age >= TimeSpan.FromHours(6)) return WeatherFreshness.Expired;
         if (age >= TimeSpan.FromHours(1)) return WeatherFreshness.Stale;
         return WeatherFreshness.Current;

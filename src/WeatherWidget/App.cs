@@ -13,7 +13,15 @@ public sealed partial class App : System.Windows.Application
     private readonly DispatcherTimer recoveryTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private bool exiting;
     public bool InspectionMode { get; private set; }
-    public AppSettings Settings { get; private set; } = new();
+    private AppSettings settings = new();
+    private SettingsCoordinator? preferences;
+    public AppSettings Settings
+    {
+        get => settings;
+        private set { settings = value; preferences = null; }
+    }
+    internal SettingsCoordinator Preferences => preferences ??= new(Settings, ConfigureStartup);
+    private WeatherWidget.Core.WeatherClient weatherClient = null!;
     internal WeatherController Weather { get; private set; } = null!;
     public string Text(string hr, string en) => UiText.T(Settings.Language, hr, en);
     [STAThread]
@@ -40,7 +48,8 @@ public sealed partial class App : System.Windows.Application
         exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\WeatherWidget.Exit");
         DispatcherUnhandledException += (_, args) => AppSettings.Log("Unhandled dispatcher exception: " + args.Exception);
         Settings = AppSettings.Load();
-        Weather = new WeatherController(Settings, Dispatcher);
+        weatherClient = new WeatherWidget.Core.WeatherClient();
+        Weather = new WeatherController(Settings, new DispatcherRefreshScheduler(Dispatcher), weatherClient);
         Weather.Changed += PresentationChanged;
         AppSettings.Log("Starting WeatherWidget " + typeof(App).Assembly.GetName().Version + "; OS " + Environment.OSVersion + "; inspect=" + InspectionMode);
         showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => Dispatcher.BeginInvoke(() => Recover(true)), null, Timeout.Infinite, false);
@@ -111,6 +120,7 @@ public sealed partial class App : System.Windows.Application
         CloseForecast();
         settingsWindow?.Close();
         Weather?.Dispose();
+        weatherClient?.Dispose();
         showWait?.Unregister(null); exitWait?.Unregister(null);
         tray?.Dispose();
         trayIcon?.Dispose();

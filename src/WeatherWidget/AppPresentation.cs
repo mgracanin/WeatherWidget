@@ -51,9 +51,7 @@ public sealed partial class App
 
     private void SelectForecastLocation(WeatherLocation location)
     {
-        var draft=Settings.CreateDraft();
-        if (!SavedLocations.Select(draft,location)) return;
-        if (!SettingsChanges.Commit(Settings,draft,ConfigureStartup,out var error))
+        if (!Preferences.SelectLocation(location, out var error))
         {
             AppSettings.Log("Location selection could not be saved: "+error);
             CloseForecast();
@@ -71,7 +69,7 @@ public sealed partial class App
     private void ToggleForecast()
     {
         if (forecast != null) { CloseForecast(); return; }
-        var panel = new ForecastWindow(Settings,SelectForecastLocation);
+        var panel = new ForecastWindow(Settings, SelectForecastLocation, scale => Preferences.SetScale(scale, detail: true));
         forecast = panel;
         panel.Closed += (_, _) => { if (ReferenceEquals(forecast, panel)) forecast = null; };
         PresentationChanged();
@@ -101,9 +99,8 @@ public sealed partial class App
             widget.ContextMenu=BuildWidgetMenu();
             if (host) widget.ApplyDesktopMode();
             widget.RecoverOnScreen();
-            Settings.Save();
         }
-        else {Settings.Save();Recover(false);}
+        else Recover(false);
     }
     public ContextMenu BuildWidgetMenu()
     {
@@ -117,7 +114,11 @@ public sealed partial class App
         menu.Items.Add(Command(Text("Prikaži / vrati na zaslon","Show / recover on screen"),()=>Recover(true)));
         menu.Items.Add(Command(Text("Osvježi","Refresh"),()=>_ = RefreshWeather()));
         menu.Items.Add(Command(Text("Prikaži prognozu","Show forecast"),()=>{ if(forecast==null) ToggleForecast(); else forecast.Activate(); }));
-        menu.Items.Add(Command(Text("Zaključaj položaj","Lock position"),()=>{Settings.Locked=!Settings.Locked;PreferenceChanged();},Settings.Locked));
+        menu.Items.Add(Command(Text("Zaključaj položaj","Lock position"),() =>
+        {
+            Preferences.SetLocked(!Settings.Locked);
+            PreferenceChanged();
+        },Settings.Locked));
         menu.Items.Add(new Separator());
         menu.Items.Add(Command(Text("Postavke…","Settings…"),ShowSettings));
         menu.Items.Add(Command(Text("Izlaz","Exit"),ExitWidget));

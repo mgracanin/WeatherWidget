@@ -50,12 +50,20 @@ internal static class PerfChecks
             var daily=Content().Children.OfType<Button>().Single(b=>AutomationProperties.GetName(b)=="Daily forecast");
             daily.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,daily));
             Require(!Content().Children.OfType<ScrollViewer>().Any(),"Tab selection was skipped.");
+            foreach (bool offline in new[] { false, true })
+            {
+                Update(now.AddMinutes(359), offline: offline);
+                Require(Content().Children.OfType<TextBlock>().Any(x => x.Text.EndsWith("°C")), "Forecast expired early.");
+                Update(now.AddMinutes(360), offline: offline);
+                Require(Content().Children.OfType<TextBlock>().Any(x => x.Text == "Weather too old") &&
+                    !Content().Children.OfType<TextBlock>().Any(x => x.Text.EndsWith("°C")), "Expired forecast reading visible.");
+            }
         }
         finally {panel.RequestClose();}
 
         var settings=new AppSettings {Language="en"};
         var app=PreviewRenderer.FixtureApp;
-        using var controller=new WeatherController(settings,Dispatcher.CurrentDispatcher,client,
+        using var controller=new WeatherController(settings,new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher),client,
             Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json"),_=>{});
         Set(controller,"Snapshot",snapshot);Set(controller,"Offline",false);
         Set(app,"Settings",settings);Set(app,"Weather",controller);
@@ -71,9 +79,50 @@ internal static class PerfChecks
             content=card.Content;card.UpdateWeatherPresentation(now.AddHours(6));
             Require(!ReferenceEquals(content,card.Content),"Compact expiry boundary was skipped.");
             Require(((string)card.ToolTip).Contains("Weather too old"),"Expired weather remained current.");
-            Set(controller,"Offline",true);card.UpdateWeatherPresentation(now);content=card.Content;
+            Require(((string)card.ToolTip).Contains("Expired"), "Expired card still marked stale.");
+            Set(controller,"Offline",true);
+            card.UpdateWeatherPresentation(now.AddHours(6));
+            Require(((string)card.ToolTip).Contains("Weather too old") && ((string)card.ToolTip).Contains("Offline"),
+                "Offline card did not suppress expired weather.");
+            card.UpdateWeatherPresentation(now);content=card.Content;
             card.UpdateWeatherPresentation(now.AddMinutes(1));
-            Require(!ReferenceEquals(content,card.Content),"Compact offline age was not updated.");
+            Require(ReferenceEquals(content,card.Content) && ((string)card.ToolTip).Contains("Offline · 1 min"),
+                "Offline minute tick rebuilt the card or lost the visible age.");
+            Set(controller, "Offline", false);
+            card.UpdateWeatherPresentation(now.AddMinutes(60));
+            content = card.Content;
+            card.UpdateWeatherPresentation(now.AddMinutes(61));
+            Require(ReferenceEquals(content, card.Content) && ((string)card.ToolTip).Contains("Stale · 61 min"),
+                "Stale tick rebuilt the card or lost the visible age.");
+            card.UpdateWeatherPresentation(now.AddMinutes(360));
+            Require(!ReferenceEquals(content, card.Content) && ((string)card.ToolTip).Contains("Expired · 360 min"),
+                "Expiry was skipped after an incremental update.");
+
+            // The tooltip includes the local day's high even with the range hidden.
+            var beforeMidnight = new DateTimeOffset(2026, 11, 11, 18, 14, 0, TimeSpan.Zero);
+            var night = snapshot with
+            {
+                FetchedAtUtc = beforeMidnight,
+                Current = snapshot.Current with { TimeUtc = beforeMidnight },
+                Daily = [snapshot.Daily[0] with { HighC = 11 }, snapshot.Daily[1] with { HighC = 22 }]
+            };
+            settings.TemperatureUnit = "celsius";
+            settings.ShowDailyRange = false;
+            Set(controller, "Snapshot", night);
+            Set(controller, "Offline", true);
+            card.UpdateWeatherPresentation(beforeMidnight);
+            Require(((string)card.ToolTip).Contains("↑ 11°C"), "Missing pre-midnight high.");
+            card.UpdateWeatherPresentation(beforeMidnight.AddMinutes(1));
+            Require(((string)card.ToolTip).Contains("↑ 22°C"), "Local midnight retained yesterday's high.");
+
+            var canvas = (Canvas)((Viewbox)card.Content).Child;
+            var grip = canvas.Children.OfType<System.Windows.Controls.Primitives.Thumb>().Single();
+            void Drag(double dx) => grip.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(dx, 0)
+                { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragDeltaEvent });
+            Drag(-200);
+            Require(card.Width == 65 && settings.Scale == 1, "Drag must reach the editor minimum of 50%.");
+            Drag(500);
+            Require(card.Width == 390 && settings.Scale == 1, "Drag must stop at 300%.");
         }
         finally {card.Close();}
     }

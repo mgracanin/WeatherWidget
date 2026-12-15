@@ -12,6 +12,9 @@ public sealed class AppSettings
     public string TemperatureUnit { get; set; } = "celsius";
     public string WindUnit { get; set; } = "kmh";
     public string Theme { get; set; } = "modern";
+    internal const double MinCardScale = .5, MaxCardScale = 3;
+    internal const double MinDetailScale = .8, MaxDetailScale = 2;
+
     public double Scale { get; set; } = 1;
     public double DetailScale { get; set; } = 1;
     public string Language { get; set; } = "system";
@@ -41,8 +44,8 @@ public sealed class AppSettings
             settings.SavedLocations = global::WeatherWidget.SavedLocations.Normalize(settings.SavedLocations);
             if (settings.Left is { } x && (!double.IsFinite(x) || Math.Abs(x) > 100000)) settings.Left = null;
             if (settings.Top is { } y && (!double.IsFinite(y) || Math.Abs(y) > 100000)) settings.Top = null;
-            if (!double.IsFinite(settings.Scale) || settings.Scale < .5 || settings.Scale > 3) settings.Scale = 1;
-            if (!double.IsFinite(settings.DetailScale) || settings.DetailScale < .8 || settings.DetailScale > 2) settings.DetailScale = 1;
+            if (!double.IsFinite(settings.Scale) || settings.Scale < MinCardScale || settings.Scale > MaxCardScale) settings.Scale = 1;
+            if (!double.IsFinite(settings.DetailScale) || settings.DetailScale < MinDetailScale || settings.DetailScale > MaxDetailScale) settings.DetailScale = 1;
             if (settings.QuietStart is < 0 or > 23) settings.QuietStart = 22;
             if (settings.QuietEnd is < 0 or > 23) settings.QuietEnd = 7;
             settings.AlertLocation ??= "";

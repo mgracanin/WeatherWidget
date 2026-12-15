@@ -123,9 +123,9 @@ internal sealed partial class SettingsWindow : Window
         panel.Children.Add(Labeled(T("Prikaz malog widgeta","Compact card layout"),compactLayout));
         AddLegacyControls(panel);
         panel.Children.Add(Section(T("Veličina", "Size")));
-        ConfigureSlider(cardScale, .5, 3, draft.Scale);
+        ConfigureSlider(cardScale, AppSettings.MinCardScale, AppSettings.MaxCardScale, draft.Scale);
         panel.Children.Add(SliderRow(T("Widget", "Widget"), cardScale, cardScaleValue));
-        ConfigureSlider(detailScale, .8, 2, draft.DetailScale);
+        ConfigureSlider(detailScale, AppSettings.MinDetailScale, AppSettings.MaxDetailScale, draft.DetailScale);
         panel.Children.Add(SliderRow(T("Detaljna prognoza", "Forecast details"), detailScale, detailScaleValue));
         UpdateThemePreview();
         return panel;
@@ -179,6 +179,13 @@ internal sealed partial class SettingsWindow : Window
         if(locationRequest!=null){locationStatus.Text=T("Pričekajte završetak traženja lokacije.","Wait for location discovery to finish.");return false;}
         UpdateDraftFromControls();
         var succeeded = apply(draft);
+        if (succeeded)
+        {
+            cardScale.Value = draft.Scale;
+            detailScale.Value = draft.DetailScale;
+            locked.IsChecked = draft.Locked;
+            ShowDraftLocation();
+        }
         applyStatus.Text = succeeded ? T("Postavke su spremljene.", "Settings applied.") : string.Empty;
         AutomationProperties.SetLiveSetting(applyStatus, System.Windows.Automation.AutomationLiveSetting.Polite);
         return succeeded;
