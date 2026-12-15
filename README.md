@@ -10,9 +10,22 @@
   · <a href="https://github.com/mgracanin/WeatherWidget/releases/latest">Release notes and checksum</a>
 </p>
 
-<p align="center">
-  <img src="docs/images/forecast.png" alt="Expanded forecast showing current conditions and the next 12 hours" width="420">
-</p>
+<table align="center">
+  <thead>
+    <tr>
+      <th>Desktop card</th>
+      <th>Expanded forecast</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center" valign="middle"><img src="docs/images/desktop-card-v081.png" alt="WeatherWidget v0.8.1 compact desktop card showing rain in Zagreb" width="130"></td>
+      <td align="center"><img src="docs/images/expanded-forecast-v081.png" alt="WeatherWidget v0.8.1 expanded forecast with the saved city picker, Keep open button and hourly weather" width="420"></td>
+    </tr>
+  </tbody>
+</table>
+
+<p align="center"><sub>WeatherWidget v0.8.1 with sample weather</sub></p>
 
 <p align="center">
   <a href="#get-started">Get started</a> · <a href="#themes">Themes</a> · <a href="#using-windows-7-gadget-images">Windows 7 artwork</a> · <a href="#build-from-source">Build from source</a>
