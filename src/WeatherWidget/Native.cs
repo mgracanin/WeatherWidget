@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 namespace WeatherWidget;
 internal static class Native
 {
@@ -8,15 +7,10 @@ internal static class Native
     internal const uint NoActivate = 0x10, NoSize = 1, NoMove = 2, FrameChanged = 0x20, Show = 0x40;
     [StructLayout(LayoutKind.Sequential)] internal struct Point { public int X, Y; public Point(int x, int y) { X=x; Y=y; } }
     [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; public int Width => Right-Left; public int Height => Bottom-Top; }
-    internal delegate bool EnumProc(nint hwnd, nint data);
     [DllImport("user32.dll")] internal static extern nint GetShellWindow();
     [DllImport("user32.dll")] internal static extern nint GetWindow(nint hwnd, uint command);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] internal static extern int GetClassName(nint hwnd, StringBuilder name, int length);
-    [DllImport("user32.dll")] internal static extern bool EnumChildWindows(nint parent, EnumProc callback, nint data);
     [DllImport("user32.dll")] internal static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] internal static extern nint FindWindow(string? cls, string? title);
-    [DllImport("user32.dll", CharSet=CharSet.Unicode)] internal static extern nint FindWindowEx(nint parent, nint after, string? cls, string? title);
-    [DllImport("user32.dll")] internal static extern bool EnumWindows(EnumProc callback, nint data);
     [DllImport("user32.dll")] internal static extern bool IsWindow(nint hwnd);
     [DllImport("user32.dll")] internal static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] internal static extern nint GetParent(nint hwnd);

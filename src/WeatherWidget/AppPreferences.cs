@@ -7,7 +7,7 @@ public sealed partial class App
     private SettingsWindow? settingsWindow;
     private void ShowSettings()
     {
-        CloseForecast();
+        presentation?.Forecast.Close();
         if(settingsWindow!=null)
         {
             if(settingsWindow.WindowState==WindowState.Minimized) settingsWindow.WindowState=WindowState.Normal;
@@ -29,9 +29,8 @@ public sealed partial class App
                 Text("Postavke","Settings"),MessageBoxButton.OK,MessageBoxImage.Error);
             return false;
         }
-        if(changes.City) {CloseForecast();_ = RefreshWeather(true);}
-        else if(changes.Notifications) lastNotificationSnapshot=null;
-        PreferenceChanged(changes.Host);
+        if(changes.City) {presentation?.Forecast.Close();_ = RefreshWeather(true);}
+        PreferenceChanged(changes.Host, changes.Notifications);
         return true;
     }
     private static void ConfigureStartup(bool enabled)

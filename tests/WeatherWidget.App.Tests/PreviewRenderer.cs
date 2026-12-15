@@ -15,7 +15,7 @@ using WeatherWidget.Core;
 internal static class PreviewRenderer
 {
     private static App? fixtureApp;
-    internal static App FixtureApp => fixtureApp ??= new App {ShutdownMode=ShutdownMode.OnExplicitShutdown};
+    internal static App FixtureApp => fixtureApp ??= new App {FixtureMode=true, ShutdownMode=ShutdownMode.OnExplicitShutdown};
     public static async Task<int> BenchmarkAsync(string providerFixture, string outputPath)
     {
         var seed=await LoadFixtureAsync(providerFixture);

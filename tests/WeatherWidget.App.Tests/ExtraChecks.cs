@@ -62,15 +62,15 @@ internal static class ExtraChecks
         var data = Sample();
         foreach (bool offline in new[] { false, true })
         {
-            var stale = App.BuildTrayText(settings, data, offline, Now.AddMinutes(359));
+            var stale = TrayController.BuildTrayText(settings, data, offline, Now.AddMinutes(359));
             Check(stale.Contains("8°C") && stale.Contains(offline ? "Offline" : "Stale"), "Stale readings hidden too early.");
-            var expired = App.BuildTrayText(settings, data, offline, Now.AddMinutes(360));
+            var expired = TrayController.BuildTrayText(settings, data, offline, Now.AddMinutes(360));
             Check(!expired.Contains("°") && expired.Contains("Expired"), "Expired measurements in tray: " + expired);
             Check(expired.Contains("Offline") == offline, "Connectivity lost on expiry.");
         }
         settings.Language = "hr";
         settings.CityName = new string('x', 100);
-        var cached = App.BuildTrayText(settings, data with { FetchedAtUtc = Now.AddHours(6) }, true, Now.AddHours(6));
+        var cached = TrayController.BuildTrayText(settings, data with { FetchedAtUtc = Now.AddHours(6) }, true, Now.AddHours(6));
         Check(cached.Length <= 63 && cached.Contains("Prestaro") && !cached.Contains("°"), "Old observation with recent download.");
         return Task.CompletedTask;
     }
@@ -78,12 +78,12 @@ internal static class ExtraChecks
     public static Task TrayTooltip()
     {
         var settings=new AppSettings {CityName=new string('x',120),Language="en"};
-        var text=App.BuildTrayText(settings,Sample(),false,Now);
+        var text=TrayController.BuildTrayText(settings,Sample(),false,Now);
         Check(text.Length<=63&&text.Contains("8°C")&&text.Contains("Feels 6°C"),"Tray tooltip length/temperature failed.");
         settings.TemperatureUnit="fahrenheit";
-        Check(App.BuildTrayText(settings,Sample(),false,Now).Contains("46°F"),"Tray units failed.");
-        Check(App.BuildTrayText(settings,Sample(),true,Now).Contains("Offline"),"Offline marker missing.");
-        Check(App.BuildTrayText(settings,null,false,Now).Length<=63,"No-data tooltip overflow.");
+        Check(TrayController.BuildTrayText(settings,Sample(),false,Now).Contains("46°F"),"Tray units failed.");
+        Check(TrayController.BuildTrayText(settings,Sample(),true,Now).Contains("Offline"),"Offline marker missing.");
+        Check(TrayController.BuildTrayText(settings,null,false,Now).Length<=63,"No-data tooltip overflow.");
         return Task.CompletedTask;
     }
 }

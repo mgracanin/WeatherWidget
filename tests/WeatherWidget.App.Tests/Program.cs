@@ -12,7 +12,7 @@ using System.Windows.Threading;
 using WeatherWidget;
 using WeatherWidget.Core;
 
-internal static class Program
+internal static partial class Program
 {
     private static readonly string FixturePath = Path.Combine(AppContext.BaseDirectory, "fixtures", "Zagreb-live.json");
     private static string fixture = "";
@@ -21,6 +21,8 @@ internal static class Program
     private static void Main(string[] args)
     {
         LegacyArtwork.RootOverride=Path.Combine(Path.GetTempPath(),"WeatherWidgetNoLegacy-"+Guid.NewGuid().ToString("N"));
+        if (args.Contains("--desktop-checks"))
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         _ = PreviewRenderer.FixtureApp;
         fixture = File.ReadAllText(FixturePath);
         var dispatcher = Dispatcher.CurrentDispatcher;
@@ -28,7 +30,7 @@ internal static class Program
         var exitCode = 0;
         dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(async () =>
         {
-            try { exitCode = args.Contains("--render-settings") ? await SettingsChecks.Render() : args.Contains("--benchmark-render", StringComparer.OrdinalIgnoreCase) ? await PreviewRenderer.BenchmarkAsync(fixture,args.Last()) : args.Contains("--render-previews", StringComparer.OrdinalIgnoreCase)
+            try { exitCode = args.Contains("--desktop-checks") ? await DesktopChecks() : args.Contains("--render-settings") ? await SettingsChecks.Render() : args.Contains("--benchmark-render", StringComparer.OrdinalIgnoreCase) ? await PreviewRenderer.BenchmarkAsync(fixture,args.Last()) : args.Contains("--render-previews", StringComparer.OrdinalIgnoreCase)
                     ? await PreviewRenderer.RenderAsync(fixture)
                     : await RunAll(); }
             catch (Exception exception) { Console.Error.WriteLine($"Harness error: {exception}"); exitCode = 1; }
@@ -41,8 +43,7 @@ internal static class Program
     private static Task TrayFirstOpen()
     {
         var app = PreviewRenderer.FixtureApp;
-        var factory = typeof(App).GetMethod("BuildTrayMenu", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        using var menu = (System.Windows.Forms.ContextMenuStrip)factory.Invoke(app, null)!;
+        using var menu = TrayController.BuildTrayMenu(app.BuildWidgetMenu);
         var opening = typeof(System.Windows.Forms.ToolStripDropDown).GetMethod("OnOpening", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
         var previous = app.Settings.Locked;
         try
@@ -89,7 +90,7 @@ internal static class Program
             var area=System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
             settings.Left=area.Left+50;settings.Top=area.Top+60;
             property.SetValue(app,settings);
-            window=new WidgetWindow(app);
+            window=new WidgetWindow(app, _ => { });
             var handle=new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
             Native.SetWindowPos(handle,0,area.Left+200,area.Top+200,0,0,Native.NoActivate|Native.NoSize|0x4);
             window.SavePosition(); // Even explicit saves cannot replace a locked anchor.

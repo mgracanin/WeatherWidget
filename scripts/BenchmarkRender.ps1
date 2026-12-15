@@ -15,6 +15,14 @@ $source=[IO.File]::ReadAllText((Join-Path $root $renderer))
 if(-not (Test-Path (Join-Path $baseline 'src\WeatherWidget\RefreshScheduler.cs'))){
     $source=$source.Replace('new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher)','Dispatcher.CurrentDispatcher')
 }
+# Older snapshots lack the test-only startup guard. Keep those comparisons isolated too.
+$appPath=Join-Path $baseline 'src\WeatherWidget\App.cs'
+$appSource=[IO.File]::ReadAllText($appPath)
+if(-not $appSource.Contains('FixtureMode')){
+    $guarded=$appSource -replace '(protected override void OnStartup\(StartupEventArgs e\)\s*\{)', 'internal bool FixtureMode { get; init; } $1 if (FixtureMode) return;'
+    if($guarded -eq $appSource){throw 'Cannot isolate baseline application startup.'}
+    [IO.File]::WriteAllText($appPath,$guarded)
+}
 [IO.File]::WriteAllText((Join-Path $baseline $renderer),$source)
 $program=Join-Path $baseline 'tests\WeatherWidget.App.Tests\Program.cs'
 $text=[IO.File]::ReadAllText($program)

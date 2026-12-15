@@ -1,17 +1,17 @@
 using System.Windows;
 using System.Windows.Threading;
-using Forms = System.Windows.Forms;
 namespace WeatherWidget;
 public sealed partial class App : System.Windows.Application
 {
     private Mutex? instanceMutex;
     private EventWaitHandle? showEvent, exitEvent;
     private RegisteredWaitHandle? showWait, exitWait;
-    private Forms.NotifyIcon? tray;
-    private System.Drawing.Icon? trayIcon;
+    private PresentationCoordinator? presentation;
     private WidgetWindow? widget;
     private readonly DispatcherTimer recoveryTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private bool exiting;
+    // WPF queues startup from the Application constructor, even without Run().
+    internal bool FixtureMode { get; init; }
     public bool InspectionMode { get; private set; }
     private AppSettings settings = new();
     private SettingsCoordinator? preferences;
@@ -33,6 +33,7 @@ public sealed partial class App : System.Windows.Application
     }
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (FixtureMode) return;
 #if DEBUG
         InspectionMode = e.Args.Contains("--inspect");
 #endif
@@ -50,42 +51,19 @@ public sealed partial class App : System.Windows.Application
         Settings = AppSettings.Load();
         weatherClient = new WeatherWidget.Core.WeatherClient();
         Weather = new WeatherController(Settings, new DispatcherRefreshScheduler(Dispatcher), weatherClient);
-        Weather.Changed += PresentationChanged;
         AppSettings.Log("Starting WeatherWidget " + typeof(App).Assembly.GetName().Version + "; OS " + Environment.OSVersion + "; inspect=" + InspectionMode);
         showWait = ThreadPool.RegisterWaitForSingleObject(showEvent, (_, _) => Dispatcher.BeginInvoke(() => Recover(true)), null, Timeout.Infinite, false);
         exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => Dispatcher.BeginInvoke(ExitWidget), null, Timeout.Infinite, false);
-        trayIcon = LoadTrayIcon();
-        tray = new Forms.NotifyIcon { Icon = trayIcon ?? System.Drawing.SystemIcons.Application, Text = "WeatherWidget", Visible = true, ContextMenuStrip = BuildTrayMenu() };
-        tray.DoubleClick += (_, _) => Recover(true);
+        var forecast = new ForecastCoordinator(Settings, Weather, Preferences, () => widget,
+            () => _ = RefreshWeather(true), ShowStatus);
+        var tray = new TrayController(Settings, Preferences, BuildWidgetMenu, () => Recover(true));
+        presentation = new PresentationCoordinator(Weather, () => widget, forecast, tray);
         Recover(false);
         recoveryTimer.Tick += (_, _) => Recover(false);
         recoveryTimer.Start();
         StartLifecycle();
         _ = RefreshWeather();
         base.OnStartup(e);
-    }
-    private Forms.ContextMenuStrip BuildTrayMenu()
-    {
-        var menu = new Forms.ContextMenuStrip();
-        menu.Opening += (_, e) =>
-        {
-            foreach (Forms.ToolStripItem item in menu.Items.Cast<Forms.ToolStripItem>().ToArray()) item.Dispose();
-            menu.Items.Clear();
-            foreach (var item in BuildWidgetMenu().Items)
-                menu.Items.Add(ConvertMenu(item));
-            // An initially empty strip arrives with cancellation already set by WinForms.
-            e.Cancel = menu.Items.Count == 0;
-        };
-        return menu;
-    }
-    private static Forms.ToolStripItem ConvertMenu(object item)
-    {
-        if (item is not System.Windows.Controls.MenuItem source) return new Forms.ToolStripSeparator();
-        var result = new Forms.ToolStripMenuItem(source.Header?.ToString()) { Checked=source.IsChecked, Enabled=source.IsEnabled };
-        if (source.HasItems)
-            foreach (var child in source.Items) result.DropDownItems.Add(ConvertMenu(child));
-        else result.Click += (_, _) => source.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent, source));
-        return result;
     }
     public void ShowStatus()
     {
@@ -102,7 +80,7 @@ public sealed partial class App : System.Windows.Application
         if (widget is null || !widget.IsNativeWindowAlive)
         {
             widget = new WidgetWindow(this);
-            widget.CardClicked += (_, _) => ToggleForecast();
+            widget.CardClicked += (_, _) => presentation?.Forecast.Toggle();
             MainWindow = widget;
             widget.Show();
             widget.UpdateWeatherPresentation();
@@ -117,30 +95,13 @@ public sealed partial class App : System.Windows.Application
         exiting = true;
         recoveryTimer.Stop();
         StopLifecycle();
-        CloseForecast();
+        presentation?.Dispose();
         settingsWindow?.Close();
         Weather?.Dispose();
         weatherClient?.Dispose();
         showWait?.Unregister(null); exitWait?.Unregister(null);
-        tray?.Dispose();
-        trayIcon?.Dispose();
         showEvent?.Dispose(); exitEvent?.Dispose();
         instanceMutex?.Dispose();
         base.OnExit(e);
-    }
-    private static System.Drawing.Icon? LoadTrayIcon()
-    {
-        try
-        {
-            using var stream = typeof(App).Assembly.GetManifestResourceStream("WeatherWidget.Brand.Icon")
-                ?? throw new FileNotFoundException("The embedded WeatherWidget tray icon resource is missing.");
-            using var source = new System.Drawing.Icon(stream);
-            return (System.Drawing.Icon)source.Clone();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.ExternalException)
-        {
-            AppSettings.Log("WeatherWidget embedded tray icon unavailable; using system fallback: " + ex.Message);
-            return null;
-        }
     }
 }
