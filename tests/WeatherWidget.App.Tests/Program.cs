@@ -466,6 +466,26 @@ internal static class Program
         }
         finally { window.RequestClose(); }
 
+        var settings = new AppSettings {CityName="Zagreb", Latitude=45.81, Longitude=15.98,
+            SavedLocations=[new WeatherLocation("Split",43.51,16.44)]};
+        WeatherLocation? chosen = null;
+        var forecast = new ForecastWindow(settings, city=>chosen=city);
+        try
+        {
+            forecast.ShowLoadingLocation(settings.CityName, true);
+            var view = (Canvas)((Viewbox)forecast.Content).Child;
+            var picker = view.Children.OfType<Canvas>().Single().Children.OfType<ComboBox>().Single();
+            picker.ApplyTemplate();
+            True(picker.Template.FindName("PART_Popup",picker) is System.Windows.Controls.Primitives.Popup,
+                "Forecast picker template has no dropdown popup.");
+            True(UiChrome.IsInteractiveSource(picker) && UiChrome.IsInteractiveSource(new ComboBoxItem()),
+                "Forecast header would treat a city-picker click as a drag.");
+            picker.SelectedIndex=1;
+            await Dispatcher.Yield();
+            Equal("Split",chosen?.Name);
+        }
+        finally { forecast.RequestClose(); }
+
         var scaled = new ForecastWindow(new AppSettings { DetailScale = 1.5 });
         try
         {

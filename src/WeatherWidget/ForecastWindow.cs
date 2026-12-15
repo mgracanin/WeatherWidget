@@ -77,7 +77,7 @@ internal sealed class ForecastWindow : Window
     }
     private void BeginMove(object sender,MouseButtonEventArgs e)
     {
-        if (UiChrome.IsInteractiveSource(e.OriginalSource as DependencyObject) || Mouse.LeftButton != MouseButtonState.Pressed) return;
+        if (locationPicker?.IsDropDownOpen==true || UiChrome.IsInteractiveSource(e.OriginalSource as DependencyObject) || Mouse.LeftButton != MouseButtonState.Pressed) return;
         var point=e.GetPosition(scene);
         if(point.Y>143) return;
         moving=true;
@@ -125,7 +125,7 @@ internal sealed class ForecastWindow : Window
         if(closing) return;
         loadingState=null;
         snapshot=data;language=lang;unit=temperatureUnit;windUnit=speedUnit;offline=isOffline;error=lastError;
-        if(moving || resizing) {pendingRender=true;return;} Render(nowUtc);
+        if(moving || resizing || locationPicker?.IsDropDownOpen==true) {pendingRender=true;return;} Render(nowUtc);
     }
     private void Render(DateTimeOffset? nowUtc=null)
     {
@@ -241,7 +241,7 @@ internal sealed class ForecastWindow : Window
         locationPicker=null;
         if (selectLocation is not null && preferences is { SavedLocations.Count: >0 })
         {
-            var picker=new ComboBox {Width=216,MinHeight=27,FontSize=14,DisplayMemberPath=nameof(WeatherLocation.Name)};
+            var picker=ForecastLocationStyle.Create(theme);
             var current=new WeatherLocation(city,preferences.Latitude,preferences.Longitude);
             var locations=new[]{current}.Concat(preferences.SavedLocations.Where(location=>
                 !SavedLocations.Same(location,current.Latitude,current.Longitude))).ToArray();
@@ -252,6 +252,17 @@ internal sealed class ForecastWindow : Window
             {
                 if (picker.SelectedItem is WeatherLocation location && picker.SelectedIndex>0)
                     Dispatcher.BeginInvoke(() => { if (!closing) selectLocation(location); });
+            };
+            picker.DropDownClosed+=(_,_) =>
+            {
+                if (pendingRender) Dispatcher.BeginInvoke(() =>
+                {
+                    if (ReferenceEquals(locationPicker,picker) && !picker.IsDropDownOpen && pendingRender)
+                    {
+                        pendingRender=false;
+                        Render();
+                    }
+                });
             };
             locationPicker=picker;
             Put(picker,30,25);

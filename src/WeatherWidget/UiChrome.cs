@@ -36,7 +36,7 @@ internal static class UiChrome
     {
         while(node != null)
         {
-            if(node is ButtonBase or Thumb) return true;
+            if(node is ButtonBase or Thumb or Selector or ComboBoxItem) return true;
             node=node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
         }
         return false;
