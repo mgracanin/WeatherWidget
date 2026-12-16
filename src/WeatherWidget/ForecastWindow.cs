@@ -28,13 +28,14 @@ internal sealed class ForecastWindow : Window
     private string language = "en",
         unit = "C",
         windUnit = "km/h";
-    private bool offline,
-        showDays,
-        closing,
-        dismissScheduled,
-        moving,
-        resizing,
-        pendingRender;
+    private bool offline;
+    private bool showDays;
+    private bool keepOpen;
+    private bool closing;
+    private bool dismissScheduled;
+    private bool moving;
+    private bool resizing;
+    private bool pendingRender;
     private string? error;
     private double resizeWidth,
         resizeHeight;
@@ -61,7 +62,6 @@ internal sealed class ForecastWindow : Window
 
     private sealed record ForecastColumn(TextBlock Heading, TextBlock Symbol, TextBlock Value, TextBlock Probability);
 
-    private bool keepOpen;
     private (string City, bool IsLoading)? loadingState;
     private ComboBox? locationPicker;
     private readonly Action<WeatherLocation>? selectLocation;
@@ -180,13 +180,22 @@ internal sealed class ForecastWindow : Window
         }
     }
 
+    private bool IsInteracting => moving || resizing || locationPicker?.IsDropDownOpen == true;
+
+    private bool CanDismiss => !closing && !keepOpen && !IsInteracting;
+
+    private void RenderPending()
+    {
+        if (!pendingRender || closing || IsInteracting)
+            return;
+
+        pendingRender = false;
+        Render();
+    }
+
     private void FinishManipulation()
     {
-        if (pendingRender)
-        {
-            pendingRender = false;
-            Render();
-        }
+        RenderPending();
         if (!IsActive)
             DismissWhenInactive();
     }
@@ -236,7 +245,7 @@ internal sealed class ForecastWindow : Window
 
     internal void DismissWhenInactive()
     {
-        if (closing || dismissScheduled || moving || resizing || keepOpen || locationPicker?.IsDropDownOpen == true)
+        if (dismissScheduled || !CanDismiss)
             return;
         dismissScheduled = true;
         Dispatcher.BeginInvoke(
@@ -244,15 +253,7 @@ internal sealed class ForecastWindow : Window
             new Action(() =>
             {
                 dismissScheduled = false;
-                if (
-                    !closing
-                    && !moving
-                    && !resizing
-                    && !keepOpen
-                    && locationPicker?.IsDropDownOpen != true
-                    && IsVisible
-                    && !IsActive
-                )
+                if (CanDismiss && IsVisible && !IsActive)
                     RequestClose();
             })
         );
@@ -277,7 +278,7 @@ internal sealed class ForecastWindow : Window
         windUnit = speedUnit;
         offline = isOffline;
         error = lastError;
-        if (moving || resizing || locationPicker?.IsDropDownOpen == true)
+        if (IsInteracting)
         {
             pendingRender = true;
             return;
@@ -697,11 +698,8 @@ internal sealed class ForecastWindow : Window
                 if (pendingRender)
                     Dispatcher.BeginInvoke(() =>
                     {
-                        if (ReferenceEquals(locationPicker, picker) && !picker.IsDropDownOpen && pendingRender)
-                        {
-                            pendingRender = false;
-                            Render();
-                        }
+                        if (ReferenceEquals(locationPicker, picker))
+                            RenderPending();
                     });
             };
             locationPicker = picker;

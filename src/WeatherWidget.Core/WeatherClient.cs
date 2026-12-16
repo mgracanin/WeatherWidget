@@ -42,35 +42,18 @@ public sealed class WeatherClient : IDisposable
         ArgumentNullException.ThrowIfNull(location);
         ValidateCoordinates(location.Latitude, location.Longitude);
 
-        var url =
-            ForecastEndpoint
-            + "?"
-            + string.Join(
-                "&",
-                new Dictionary<string, string>
-                {
-                    ["latitude"] = location.Latitude.ToString("R", CultureInfo.InvariantCulture),
-                    ["longitude"] = location.Longitude.ToString("R", CultureInfo.InvariantCulture),
-                    ["current"] =
-                        "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
-                    ["hourly"] = "temperature_2m,precipitation_probability,weather_code,is_day",
-                    ["daily"] = "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
-                    ["forecast_days"] = "5",
-                    ["timeformat"] = "unixtime",
-                    ["timezone"] = "auto",
-                }.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}")
-            );
-
-        using var response = await _http
-            .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        using var document = await JsonDocument
-            .ParseAsync(
-                await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false),
-                cancellationToken: cancellationToken
-            )
-            .ConfigureAwait(false);
+        var parameters = new Dictionary<string, string>
+        {
+            ["latitude"] = location.Latitude.ToString("R", CultureInfo.InvariantCulture),
+            ["longitude"] = location.Longitude.ToString("R", CultureInfo.InvariantCulture),
+            ["current"] = "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day",
+            ["hourly"] = "temperature_2m,precipitation_probability,weather_code,is_day",
+            ["daily"] = "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
+            ["forecast_days"] = "5",
+            ["timeformat"] = "unixtime",
+            ["timezone"] = "auto",
+        };
+        using var document = await GetJsonAsync(ForecastEndpoint, parameters, cancellationToken).ConfigureAwait(false);
         var root = RequiredRootObject(document.RootElement, "forecast");
         var timeZone = RequiredString(root, "timezone");
         TimeZoneInfo zone;
@@ -174,29 +157,14 @@ public sealed class WeatherClient : IDisposable
     {
         if (string.IsNullOrWhiteSpace(query))
             return Array.Empty<WeatherLocation>();
-        var url =
-            GeocodingEndpoint
-            + "?"
-            + string.Join(
-                "&",
-                new Dictionary<string, string>
-                {
-                    ["name"] = query.Trim(),
-                    ["count"] = "10",
-                    ["language"] = string.IsNullOrWhiteSpace(language) ? "en" : language.Trim(),
-                    ["format"] = "json",
-                }.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}")
-            );
-        using var response = await _http
-            .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-        using var document = await JsonDocument
-            .ParseAsync(
-                await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false),
-                cancellationToken: cancellationToken
-            )
-            .ConfigureAwait(false);
+        var parameters = new Dictionary<string, string>
+        {
+            ["name"] = query.Trim(),
+            ["count"] = "10",
+            ["language"] = string.IsNullOrWhiteSpace(language) ? "en" : language.Trim(),
+            ["format"] = "json",
+        };
+        using var document = await GetJsonAsync(GeocodingEndpoint, parameters, cancellationToken).ConfigureAwait(false);
         var root = RequiredRootObject(document.RootElement, "geocoding");
         if (!TryGetProperty(root, "results", out var results) || results.ValueKind == JsonValueKind.Null)
             return Array.Empty<WeatherLocation>();
@@ -230,6 +198,24 @@ public sealed class WeatherClient : IDisposable
             _http.Dispose();
     }
 
+    private async Task<JsonDocument> GetJsonAsync(
+        Uri endpoint,
+        Dictionary<string, string> parameters,
+        CancellationToken cancellationToken
+    )
+    {
+        var query = string.Join(
+            "&",
+            parameters.Select(pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}")
+        );
+        using var response = await _http
+            .GetAsync($"{endpoint}?{query}", HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode)
@@ -252,22 +238,21 @@ public sealed class WeatherClient : IDisposable
         );
     }
 
+    private static bool IsLatitude(double value) => value is >= -90 and <= 90;
+
+    private static bool IsLongitude(double value) => value is >= -180 and <= 180;
+
     private static void ValidateCoordinates(double latitude, double longitude)
     {
-        if (!double.IsFinite(latitude) || latitude is < -90 or > 90)
+        if (!IsLatitude(latitude))
             throw new ArgumentOutOfRangeException(nameof(latitude));
-        if (!double.IsFinite(longitude) || longitude is < -180 or > 180)
+        if (!IsLongitude(longitude))
             throw new ArgumentOutOfRangeException(nameof(longitude));
     }
 
     private static void ValidateProviderCoordinates(double latitude, double longitude)
     {
-        if (
-            !double.IsFinite(latitude)
-            || latitude is < -90 or > 90
-            || !double.IsFinite(longitude)
-            || longitude is < -180 or > 180
-        )
+        if (!IsLatitude(latitude) || !IsLongitude(longitude))
             throw new InvalidDataException(
                 "Open-Meteo returned coordinates outside the valid latitude/longitude range."
             );
@@ -311,12 +296,13 @@ public sealed class WeatherClient : IDisposable
         return false;
     }
 
-    private static string RequiredString(JsonElement element, string property) =>
-        TryGetProperty(element, property, out var value)
-        && value.ValueKind == JsonValueKind.String
-        && !string.IsNullOrWhiteSpace(value.GetString())
-            ? value.GetString()!
-            : throw new InvalidDataException($"Open-Meteo response is missing string '{property}'.");
+    private static string RequiredString(JsonElement element, string property)
+    {
+        var value = OptionalString(element, property);
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidDataException($"Open-Meteo response is missing string '{property}'.");
+        return value;
+    }
 
     private static string? OptionalString(JsonElement element, string property) =>
         TryGetProperty(element, property, out var value) && value.ValueKind == JsonValueKind.String
