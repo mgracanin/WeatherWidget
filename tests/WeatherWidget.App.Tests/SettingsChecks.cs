@@ -1,6 +1,6 @@
 using System.IO;
-using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using WeatherWidget;
 using WeatherWidget.Core;
@@ -28,10 +28,11 @@ internal static class SettingsChecks
             owner.SetLocked(true);
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(
-                Field<Slider>(window, "cardScale").Value == 1.75 && Field<CheckBox>(window, "locked").IsChecked == true,
+                ControlByLabel<Slider>(window, "Widget").Value == 1.75
+                    && ControlByLabel<CheckBox>(window, "Lock widget position").IsChecked == true,
                 "Controls did not reflect the merged values."
             );
-            Field<ComboBox>(window, "themeChoice").SelectedValue = "forest";
+            ControlByLabel<ComboBox>(window, "Choose a theme").SelectedValue = "forest";
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var saved = AppSettings.Load(path);
             Check(
@@ -241,10 +242,15 @@ internal static class SettingsChecks
         return Task.CompletedTask;
     }
 
-    private static T Field<T>(SettingsWindow window, string name) =>
-        (T)typeof(SettingsWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+    private static T ControlByLabel<T>(SettingsWindow window, string label)
+        where T : Control =>
+        Descendants<T>(window)
+            .Single(control =>
+                AutomationProperties.GetName(control) == label
+                || AutomationProperties.GetLabeledBy(control) is TextBlock heading && heading.Text == label
+            );
 
-    private static IEnumerable<T> Descendants<T>(DependencyObject root)
+    internal static IEnumerable<T> Descendants<T>(DependencyObject root)
         where T : DependencyObject
     {
         if (root is T match)
@@ -287,19 +293,25 @@ internal static class SettingsChecks
                     .Count() == 8,
                 "About links missing."
             );
-            Check(Field<Slider>(window, "cardScale") is { Minimum: .5, Maximum: 3 }, "Unexpected card scale range.");
             Check(
-                Field<Slider>(window, "detailScale") is { Minimum: .8, Maximum: 2 },
+                ControlByLabel<Slider>(window, "Widget") is { Minimum: .5, Maximum: 3 },
+                "Unexpected card scale range."
+            );
+            Check(
+                ControlByLabel<Slider>(window, "Forecast details") is { Minimum: .8, Maximum: 2 },
                 "Unexpected forecast scale range."
             );
-            Check(Field<Slider>(window, "cardScale").Value == 1.37, "Editor rounded an existing custom size.");
-            Field<ComboBox>(window, "themeChoice").SelectedValue = "forest";
-            Check(Field<ComboBox>(window, "themeChoice").Text == "Forest", "Selected theme label is blank.");
-            Field<ComboBox>(window, "temperature").SelectedValue = "fahrenheit";
-            Field<ComboBox>(window, "compactLayout").SelectedValue = "today";
-            Field<CheckBox>(window, "notifications").IsChecked = true;
-            Field<CheckBox>(window, "quietHours").IsChecked = false;
-            Check(!Field<ComboBox>(window, "quietStart").IsEnabled, "Quiet time controls remained enabled.");
+            Check(ControlByLabel<Slider>(window, "Widget").Value == 1.37, "Editor rounded an existing custom size.");
+            ControlByLabel<ComboBox>(window, "Choose a theme").SelectedValue = "forest";
+            Check(
+                ControlByLabel<ComboBox>(window, "Choose a theme").Text == "Forest",
+                "Selected theme label is blank."
+            );
+            ControlByLabel<ComboBox>(window, "Temperature").SelectedValue = "fahrenheit";
+            ControlByLabel<ComboBox>(window, "Compact card layout").SelectedValue = "today";
+            ControlByLabel<CheckBox>(window, "Enable local weather notifications").IsChecked = true;
+            ControlByLabel<CheckBox>(window, "Mute notifications during selected hours").IsChecked = false;
+            Check(!ControlByLabel<ComboBox>(window, "Start").IsEnabled, "Quiet time controls remained enabled.");
             var apply = Descendants<Button>(window).Single(button => Equals(button.Content, "Apply"));
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(
@@ -312,7 +324,7 @@ internal static class SettingsChecks
                 "Apply ignored edited controls."
             );
             Check(live.Theme == "modern", "UI changed live preferences outside apply callback.");
-            Field<ComboBox>(window, "themeChoice").SelectedValue = "nordic";
+            ControlByLabel<ComboBox>(window, "Choose a theme").SelectedValue = "nordic";
             Descendants<Button>(window)
                 .Single(button => Equals(button.Content, "Cancel"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

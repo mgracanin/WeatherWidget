@@ -708,16 +708,12 @@ internal sealed class ForecastWindow : Window
         else
             Put(Label(city, 19, 213, true), 30, 25);
 
-        var pin = FlatButton(
-            keepOpen ? T("Prikvačeno", "Pinned") : T("Zadrži otvoreno", "Keep open"),
-            T("Zadrži prognozu otvorenom", "Keep forecast open"),
-            (_, _) => { }
-        );
+        var pin = FlatButton(PinLabel, T("Zadrži prognozu otvorenom", "Keep forecast open"), (_, _) => { });
         pin.Width = 109;
         pin.Click += (_, _) =>
         {
             keepOpen = !keepOpen;
-            pin.Content = keepOpen ? T("Prikvačeno", "Pinned") : T("Zadrži otvoreno", "Keep open");
+            pin.Content = PinLabel;
             pin.Background = keepOpen ? theme.SelectionBrush : Brushes.Transparent;
         };
         if (keepOpen)
@@ -798,6 +794,8 @@ internal sealed class ForecastWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             Effect = theme.TextShadow ? FrozenStyles.ForecastShadow : null,
         };
+
+    private string PinLabel => keepOpen ? T("Prikvačeno", "Pinned") : T("Zadrži otvoreno", "Keep open");
 
     private string T(string hr, string en) => UiText.T(language, hr, en);
 

@@ -122,9 +122,6 @@ internal static class LocationDiscoveryChecks
         }
     }
 
-    private static T Field<T>(SettingsWindow window, string name) =>
-        (T)typeof(SettingsWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
-
     private static Task Detect(SettingsWindow window, bool ip) =>
         (Task)
             typeof(SettingsWindow)
@@ -146,13 +143,19 @@ internal static class LocationDiscoveryChecks
                 fake.Windows == 1 && fake.Ip == 0 && draft.CityName == "Zagreb",
                 "Denied discovery changed selection or silently contacted IP."
             );
-            Check(Field<TextBlock>(window, "locationStatus").Text.Contains("denied"), "Permission guidance missing.");
+            Check(
+                SettingsChecks.Descendants<TextBlock>(window).Any(text => text.Text.Contains("denied")),
+                "Permission guidance missing."
+            );
             await Detect(window, true);
             Check(
                 draft.CityName == "Split" && live.CityName == "Zagreb" && fake.Ip == 1,
                 "Discovery did not remain a draft."
             );
-            Field<Button>(window, "saveLocation").RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            SettingsChecks
+                .Descendants<Button>(window)
+                .Single(button => Equals(button.Content, "Save current"))
+                .RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
             Check(
                 draft.SavedLocations.Count == 1 && live.SavedLocations.Count == 0,
                 "Saving location mutated live settings before Apply."
