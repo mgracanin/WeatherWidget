@@ -4,8 +4,12 @@ namespace WeatherWidget;
 
 internal readonly record struct PreferenceChanges(bool Host, bool City, bool Notifications);
 
-internal sealed class SettingsCoordinator(AppSettings live, Action<bool> configureStartup,
-    string? path = null, Action<string>? logger = null)
+internal sealed class SettingsCoordinator(
+    AppSettings live,
+    Action<bool> configureStartup,
+    string? path = null,
+    Action<string>? logger = null
+)
 {
     internal sealed class Edit
     {
@@ -22,7 +26,8 @@ internal sealed class SettingsCoordinator(AppSettings live, Action<bool> configu
 
         internal bool Apply(out PreferenceChanges changes, out string error)
         {
-            if (!owner.Apply(original, Draft, out changes, out error)) return false;
+            if (!owner.Apply(original, Draft, out changes, out error))
+                return false;
             original = Draft.CreateDraft();
             return true;
         }
@@ -37,19 +42,26 @@ internal sealed class SettingsCoordinator(AppSettings live, Action<bool> configu
     {
         // Only these user choices can also change outside the modeless editor.
         var next = draft.CreateDraft();
-        if (draft.Scale == original.Scale) next.Scale = live.Scale;
-        if (draft.DetailScale == original.DetailScale) next.DetailScale = live.DetailScale;
-        if (draft.Locked == original.Locked) next.Locked = live.Locked;
+        if (draft.Scale == original.Scale)
+            next.Scale = live.Scale;
+        if (draft.DetailScale == original.DetailScale)
+            next.DetailScale = live.DetailScale;
+        if (draft.Locked == original.Locked)
+            next.Locked = live.Locked;
         if (SameCity(draft, original))
         {
             next.CityName = live.CityName;
             next.Latitude = live.Latitude;
             next.Longitude = live.Longitude;
         }
-        var effects = new PreferenceChanges(next.AlwaysOnTop != live.AlwaysOnTop,
-            !SameCity(next, live), next.WeatherNotifications != live.WeatherNotifications);
+        var effects = new PreferenceChanges(
+            next.AlwaysOnTop != live.AlwaysOnTop,
+            !SameCity(next, live),
+            next.WeatherNotifications != live.WeatherNotifications
+        );
         changes = default;
-        if (!Commit(next, out error)) return false;
+        if (!Commit(next, out error))
+            return false;
         draft.CopyUserChoices(live);
         changes = effects;
         return true;
@@ -74,10 +86,13 @@ internal sealed class SettingsCoordinator(AppSettings live, Action<bool> configu
 
     internal bool SetScale(double scale, bool detail = false)
     {
-        if (!double.IsFinite(scale)) return false;
+        if (!double.IsFinite(scale))
+            return false;
         var next = live.CreateDraft();
-        if (detail) next.DetailScale = Math.Clamp(scale, AppSettings.MinDetailScale, AppSettings.MaxDetailScale);
-        else next.Scale = Math.Clamp(scale, AppSettings.MinCardScale, AppSettings.MaxCardScale);
+        if (detail)
+            next.DetailScale = Math.Clamp(scale, AppSettings.MinDetailScale, AppSettings.MaxDetailScale);
+        else
+            next.Scale = Math.Clamp(scale, AppSettings.MinCardScale, AppSettings.MaxCardScale);
         return Commit(next, out _);
     }
 
@@ -89,10 +104,15 @@ internal sealed class SettingsCoordinator(AppSettings live, Action<bool> configu
         return live.Save(path, logger);
     }
 
-    internal IReadOnlyList<WeatherNotice> TakeNotifications(WeatherSnapshot data, DateTimeOffset now, DateTimeOffset localNow)
+    internal IReadOnlyList<WeatherNotice> TakeNotifications(
+        WeatherSnapshot data,
+        DateTimeOffset now,
+        DateTimeOffset localNow
+    )
     {
         var due = WeatherExtras.TakeNotifications(live, data, now, localNow);
-        if (due.Count > 0) live.Save(path, logger);
+        if (due.Count > 0)
+            live.Save(path, logger);
         return due;
     }
 }

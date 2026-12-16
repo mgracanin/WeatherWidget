@@ -15,14 +15,22 @@ var checks = new (string Name, Func<Task> Run)[]
     ("cancellation and coordinate validation", TestCancellationAndCoordinates),
     ("captured live Open-Meteo forecast contract", TestLiveFixture),
     ("provider HTTP errors", TestHttpError),
-    ("accented city search and language", TestSearch)
+    ("accented city search and language", TestSearch),
 };
 
 var failed = 0;
 foreach (var check in checks)
 {
-    try { await check.Run(); Console.WriteLine($"PASS {check.Name}"); }
-    catch (Exception ex) { failed++; Console.Error.WriteLine($"FAIL {check.Name}: {ex.Message}"); }
+    try
+    {
+        await check.Run();
+        Console.WriteLine($"PASS {check.Name}");
+    }
+    catch (Exception ex)
+    {
+        failed++;
+        Console.Error.WriteLine($"FAIL {check.Name}: {ex.Message}");
+    }
 }
 Console.WriteLine($"{checks.Length - failed}/{checks.Length} checks passed");
 return failed == 0 ? 0 : 1;
@@ -35,7 +43,14 @@ static Task TestTemperature()
     Equal("20°C", TemperatureFormatter.Format(20, TemperatureUnit.Celsius));
     Equal("0°C", TemperatureFormatter.Format(-0.2, TemperatureUnit.Celsius));
     Equal("0°C", TemperatureFormatter.Format(-0.0, TemperatureUnit.Celsius));
-    Equal("-1°C", TemperatureFormatter.Format(-0.6, TemperatureUnit.Celsius, provider: System.Globalization.CultureInfo.InvariantCulture));
+    Equal(
+        "-1°C",
+        TemperatureFormatter.Format(
+            -0.6,
+            TemperatureUnit.Celsius,
+            provider: System.Globalization.CultureInfo.InvariantCulture
+        )
+    );
     Equal("0°F", TemperatureFormatter.Format(-18, TemperatureUnit.Fahrenheit));
     return Task.CompletedTask;
 }
@@ -54,9 +69,17 @@ static Task TestSnapshotAge()
 {
     var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
     WeatherStatus Evaluate(int fetchedMinutes, int observedMinutes) =>
-        WeatherFreshnessPolicy.Evaluate(new WeatherSnapshot(new("Zagreb", 45.8, 16),
-            now.AddMinutes(-fetchedMinutes), "Europe/Zagreb",
-            new(now.AddMinutes(-observedMinutes), 8, 6, 80, 10, 3, true), [], []), now);
+        WeatherFreshnessPolicy.Evaluate(
+            new WeatherSnapshot(
+                new("Zagreb", 45.8, 16),
+                now.AddMinutes(-fetchedMinutes),
+                "Europe/Zagreb",
+                new(now.AddMinutes(-observedMinutes), 8, 6, 80, 10, 3, true),
+                [],
+                []
+            ),
+            now
+        );
     foreach (var minutes in new[] { 59, 60, 359, 360 })
     {
         var status = Evaluate(0, minutes);
@@ -88,7 +111,10 @@ static async Task TestFetch()
 {
     var now = new DateTimeOffset(2026, 3, 29, 0, 0, 0, TimeSpan.Zero);
     var json = ForecastJson(now, 7, 7);
-    var handler = new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
+    var handler = new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    });
     using var client = new WeatherClient(new HttpClient(handler));
     var place = new WeatherLocation("Zagreb", 45.815, 15.982, "City of Zagreb", "Croatia");
     var result = await client.FetchAsync(place);
@@ -119,21 +145,29 @@ static async Task TestInvalidData()
     using (var client = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok(missing)))))
         await Throws<InvalidDataException>(() => client.FetchAsync(new WeatherLocation("Zagreb", 45, 16)));
 
-    var badProbability = ForecastJson(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000), 3, 7).Replace("45,45,45", "145,45,45", StringComparison.Ordinal);
+    var badProbability = ForecastJson(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000), 3, 7)
+        .Replace("45,45,45", "145,45,45", StringComparison.Ordinal);
     using (var client = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok(badProbability)))))
         await Throws<InvalidDataException>(() => client.FetchAsync(new WeatherLocation("Zagreb", 45, 16)));
 
-    var truncated = ForecastJson(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000), 3, 7).Replace("[45,45,45]", "[45,45]", StringComparison.Ordinal);
+    var truncated = ForecastJson(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000), 3, 7)
+        .Replace("[45,45,45]", "[45,45]", StringComparison.Ordinal);
     using (var client = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok(truncated)))))
         await Throws<InvalidDataException>(() => client.FetchAsync(new WeatherLocation("Zagreb", 45, 16)));
 
     var valid = ForecastJson(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000), 3, 7);
-    foreach (var invalid in new[]
-    {
-        valid.Replace("\"temperature_2m\":12.5", "\"temperature_2m\":null", StringComparison.Ordinal),
-        valid.Replace("\"temperature_2m\":12.5", "\"temperature_2m\":\"warm\"", StringComparison.Ordinal),
-        valid.Replace("\"temperature_2m\":[12.5,12.5", "\"temperature_2m\":[\"warm\",12.5", StringComparison.Ordinal)
-    })
+    foreach (
+        var invalid in new[]
+        {
+            valid.Replace("\"temperature_2m\":12.5", "\"temperature_2m\":null", StringComparison.Ordinal),
+            valid.Replace("\"temperature_2m\":12.5", "\"temperature_2m\":\"warm\"", StringComparison.Ordinal),
+            valid.Replace(
+                "\"temperature_2m\":[12.5,12.5",
+                "\"temperature_2m\":[\"warm\",12.5",
+                StringComparison.Ordinal
+            ),
+        }
+    )
     {
         using var client = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok(invalid))));
         await Throws<InvalidDataException>(() => client.FetchAsync(new WeatherLocation("Zagreb", 45, 16)));
@@ -147,7 +181,8 @@ static async Task TestNegativeZoneDates()
     using var client = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok(json))));
     var result = await client.FetchAsync(new WeatherLocation("Los Angeles", 34.05, -118.25));
     Equal("America/Los_Angeles", result.TimeZoneId);
-    for (var i = 0; i < result.Daily.Count; i++) Equal(start.AddDays(i), result.Daily[i].Date);
+    for (var i = 0; i < result.Daily.Count; i++)
+        Equal(start.AddDays(i), result.Daily[i].Date);
     Equal(7, result.Daily.Select(item => item.Date).Distinct().Count());
 }
 
@@ -155,14 +190,25 @@ static async Task TestCancellationAndCoordinates()
 {
     using (var client = new WeatherClient(new HttpClient(new BlockingHandler())))
     using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(20)))
-        await Throws<OperationCanceledException>(() => client.FetchAsync(new WeatherLocation("Zagreb", 45, 16), cancellation.Token));
+        await Throws<OperationCanceledException>(() =>
+            client.FetchAsync(new WeatherLocation("Zagreb", 45, 16), cancellation.Token)
+        );
 
     var handler = new FixtureHandler(_ => Ok("{}"));
     using (var client = new WeatherClient(new HttpClient(handler)))
         await Throws<ArgumentOutOfRangeException>(() => client.FetchAsync(new WeatherLocation("invalid", 90.1, 16)));
     Equal(0, handler.RequestCount);
 
-    using (var client = new WeatherClient(new HttpClient(new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StallingStream()) }))))
+    using (
+        var client = new WeatherClient(
+            new HttpClient(
+                new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StreamContent(new StallingStream()),
+                })
+            )
+        )
+    )
     using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50)))
         await Throws<OperationCanceledException>(() => client.SearchAsync("Zagreb", "en", cancellation.Token));
 }
@@ -177,29 +223,52 @@ static async Task TestLiveFixture()
     var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
     var currentEpoch = root.GetProperty("current").GetProperty("time").GetInt64();
     var currentLocal = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(currentEpoch), zone);
-    var dailyEpochs = root.GetProperty("daily").GetProperty("time").EnumerateArray().Select(value => value.GetInt64()).ToArray();
-    var hourlyEpochs = root.GetProperty("hourly").GetProperty("time").EnumerateArray().Select(value => value.GetInt64()).ToArray();
+    var dailyEpochs = root.GetProperty("daily")
+        .GetProperty("time")
+        .EnumerateArray()
+        .Select(value => value.GetInt64())
+        .ToArray();
+    var hourlyEpochs = root.GetProperty("hourly")
+        .GetProperty("time")
+        .EnumerateArray()
+        .Select(value => value.GetInt64())
+        .ToArray();
     var handler = new FixtureHandler(_ => Ok(json));
     using var client = new WeatherClient(new HttpClient(handler));
     var result = await client.FetchAsync(new WeatherLocation("Zagreb", 45.815, 15.982, null, "Croatia"));
 
     Equal(DateTimeOffset.FromUnixTimeSeconds(currentEpoch), result.Current.TimeUtc);
-    Equal(currentLocal.Date, TimeZoneInfo.ConvertTime(result.Current.TimeUtc, TimeZoneInfo.FindSystemTimeZoneById(result.TimeZoneId)).Date);
+    Equal(
+        currentLocal.Date,
+        TimeZoneInfo.ConvertTime(result.Current.TimeUtc, TimeZoneInfo.FindSystemTimeZoneById(result.TimeZoneId)).Date
+    );
     Equal(hourlyEpochs.Length, result.Hourly.Count);
     Equal(dailyEpochs.Length, result.Daily.Count);
     Equal(DateOnly.FromDateTime(currentLocal.DateTime), result.Daily[0].Date);
-    var hourFloorUtc = new DateTimeOffset(result.Current.TimeUtc.UtcDateTime.Date.AddHours(result.Current.TimeUtc.UtcDateTime.Hour), TimeSpan.Zero);
+    var hourFloorUtc = new DateTimeOffset(
+        result.Current.TimeUtc.UtcDateTime.Date.AddHours(result.Current.TimeUtc.UtcDateTime.Hour),
+        TimeSpan.Zero
+    );
     True(result.Hourly.Any(hour => hour.TimeUtc == hourFloorUtc));
     for (var i = 0; i < dailyEpochs.Length; i++)
     {
-        var expectedDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(dailyEpochs[i]), zone).DateTime);
+        var expectedDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(dailyEpochs[i]), zone).DateTime
+        );
         Equal(expectedDate, result.Daily[i].Date);
     }
 }
 
 static async Task TestHttpError()
 {
-    using var client = new WeatherClient(new HttpClient(new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("maintenance") })));
+    using var client = new WeatherClient(
+        new HttpClient(
+            new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent("maintenance"),
+            })
+        )
+    );
     var error = await Throws<HttpRequestException>(() => client.FetchAsync(new WeatherLocation("Zagreb", 45, 16)));
     Equal(HttpStatusCode.ServiceUnavailable, error.StatusCode);
     True(error.Message.Contains("maintenance", StringComparison.Ordinal));
@@ -209,8 +278,14 @@ static async Task TestSearch()
 {
     var handler = new FixtureHandler(request =>
     {
-        if (!request.Query.Contains("name=Zagreb", StringComparison.Ordinal) || !request.Query.Contains("language=hr", StringComparison.Ordinal)) throw new Exception("Search query or language was not encoded into the request.");
-        return Ok("{\"results\":[{\"name\":\"Čakovec\",\"latitude\":46.384,\"longitude\":16.433,\"admin1\":\"Međimurje\",\"country\":\"Hrvatska\"}]}");
+        if (
+            !request.Query.Contains("name=Zagreb", StringComparison.Ordinal)
+            || !request.Query.Contains("language=hr", StringComparison.Ordinal)
+        )
+            throw new Exception("Search query or language was not encoded into the request.");
+        return Ok(
+            "{\"results\":[{\"name\":\"Čakovec\",\"latitude\":46.384,\"longitude\":16.433,\"admin1\":\"Međimurje\",\"country\":\"Hrvatska\"}]}"
+        );
     });
     using var client = new WeatherClient(new HttpClient(handler));
     var places = await client.SearchAsync("Zagreb", "hr");
@@ -220,7 +295,11 @@ static async Task TestSearch()
     Equal("Hrvatska", places[0].Country);
 
     const string validResult = "{\"name\":\"Zagreb\",\"latitude\":45.815,\"longitude\":15.982}";
-    using (var mixedClient = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok("{\"results\":[null,1,\"bad\",true," + validResult + "]}")))))
+    using (
+        var mixedClient = new WeatherClient(
+            new HttpClient(new FixtureHandler(_ => Ok("{\"results\":[null,1,\"bad\",true," + validResult + "]}")))
+        )
+    )
     {
         var mixed = await mixedClient.SearchAsync("Zagreb", "en");
         Equal(1, mixed.Count);
@@ -236,36 +315,77 @@ static async Task TestSearch()
     using (var nullResultsClient = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok("{\"results\":null}")))))
         Equal(0, (await nullResultsClient.SearchAsync("Zagreb", "en")).Count);
 
-    using (var invalidCoordinatesClient = new WeatherClient(new HttpClient(new FixtureHandler(_ => Ok("{\"results\":[{\"name\":\"Bad\",\"latitude\":91,\"longitude\":16}]}")))))
+    using (
+        var invalidCoordinatesClient = new WeatherClient(
+            new HttpClient(
+                new FixtureHandler(_ => Ok("{\"results\":[{\"name\":\"Bad\",\"latitude\":91,\"longitude\":16}]}"))
+            )
+        )
+    )
         await Throws<InvalidDataException>(() => invalidCoordinatesClient.SearchAsync("Zagreb", "en"));
 }
 
-static string ForecastJson(DateTimeOffset epoch, int hourlyCount, int dailyCount, string timeZone = "Europe/Zagreb", DateOnly? firstDay = null)
+static string ForecastJson(
+    DateTimeOffset epoch,
+    int hourlyCount,
+    int dailyCount,
+    string timeZone = "Europe/Zagreb",
+    DateOnly? firstDay = null
+)
 {
     var times = Enumerable.Range(0, hourlyCount).Select(i => epoch.AddHours(i).ToUnixTimeSeconds()).ToArray();
     var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
     var firstDate = firstDay ?? new DateOnly(2026, 3, 29);
-    var dailyTimes = Enumerable.Range(0, dailyCount).Select(i =>
-    {
-        var localMidnight = DateTime.SpecifyKind(firstDate.AddDays(i).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
-        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(localMidnight, zone), TimeSpan.Zero).ToUnixTimeSeconds();
-    }).ToArray();
+    var dailyTimes = Enumerable
+        .Range(0, dailyCount)
+        .Select(i =>
+        {
+            var localMidnight = DateTime.SpecifyKind(
+                firstDate.AddDays(i).ToDateTime(TimeOnly.MinValue),
+                DateTimeKind.Unspecified
+            );
+            return new DateTimeOffset(
+                TimeZoneInfo.ConvertTimeToUtc(localMidnight, zone),
+                TimeSpan.Zero
+            ).ToUnixTimeSeconds();
+        })
+        .ToArray();
     static string Arr<T>(IEnumerable<T> values) => JsonSerializer.Serialize(values);
-    return "{" +
-        $"\"timezone\":\"{timeZone}\",\"current\":{{" +
-        $"\"time\":{epoch.ToUnixTimeSeconds()},\"temperature_2m\":12.5,\"apparent_temperature\":11.1,\"relative_humidity_2m\":55,\"wind_speed_10m\":8.3,\"weather_code\":2,\"is_day\":1" + "}," +
-        "\"hourly\":{" +
-        $"\"time\":{Arr(times)},\"temperature_2m\":{Arr(Enumerable.Repeat(12.5, hourlyCount))},\"precipitation_probability\":{Arr(Enumerable.Repeat(45, hourlyCount))},\"weather_code\":{Arr(Enumerable.Repeat(2, hourlyCount))},\"is_day\":{Arr(Enumerable.Repeat(1, hourlyCount))}" + "}," +
-        "\"daily\":{" +
-        $"\"time\":{Arr(dailyTimes)},\"temperature_2m_max\":{Arr(Enumerable.Repeat(16.0, dailyCount))},\"temperature_2m_min\":{Arr(Enumerable.Repeat(8.0, dailyCount))},\"weather_code\":{Arr(Enumerable.Repeat(3, dailyCount))},\"precipitation_probability_max\":{Arr(Enumerable.Repeat(20, dailyCount))}" + "}}";
+    return "{"
+        + $"\"timezone\":\"{timeZone}\",\"current\":{{"
+        + $"\"time\":{epoch.ToUnixTimeSeconds()},\"temperature_2m\":12.5,\"apparent_temperature\":11.1,\"relative_humidity_2m\":55,\"wind_speed_10m\":8.3,\"weather_code\":2,\"is_day\":1"
+        + "},"
+        + "\"hourly\":{"
+        + $"\"time\":{Arr(times)},\"temperature_2m\":{Arr(Enumerable.Repeat(12.5, hourlyCount))},\"precipitation_probability\":{Arr(Enumerable.Repeat(45, hourlyCount))},\"weather_code\":{Arr(Enumerable.Repeat(2, hourlyCount))},\"is_day\":{Arr(Enumerable.Repeat(1, hourlyCount))}"
+        + "},"
+        + "\"daily\":{"
+        + $"\"time\":{Arr(dailyTimes)},\"temperature_2m_max\":{Arr(Enumerable.Repeat(16.0, dailyCount))},\"temperature_2m_min\":{Arr(Enumerable.Repeat(8.0, dailyCount))},\"weather_code\":{Arr(Enumerable.Repeat(3, dailyCount))},\"precipitation_probability_max\":{Arr(Enumerable.Repeat(20, dailyCount))}"
+        + "}}";
 }
 
-static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-static void True(bool condition) { if (!condition) throw new Exception("Assertion failed: expected true."); }
-static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"Expected '{expected}', got '{actual}'."); }
-static async Task<TException> Throws<TException>(Func<Task> action) where TException : Exception
+static HttpResponseMessage Ok(string json) =>
+    new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+static void True(bool condition)
 {
-    try { await action(); } catch (TException ex) { return ex; }
+    if (!condition)
+        throw new Exception("Assertion failed: expected true.");
+}
+static void Equal<T>(T expected, T actual)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new Exception($"Expected '{expected}', got '{actual}'.");
+}
+static async Task<TException> Throws<TException>(Func<Task> action)
+    where TException : Exception
+{
+    try
+    {
+        await action();
+    }
+    catch (TException ex)
+    {
+        return ex;
+    }
     throw new Exception($"Expected {typeof(TException).Name}.");
 }
 
@@ -273,7 +393,11 @@ sealed class FixtureHandler(Func<Uri, HttpResponseMessage> responseFactory) : Ht
 {
     public Uri? LastRequest { get; private set; }
     public int RequestCount { get; private set; }
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken
+    )
     {
         RequestCount++;
         LastRequest = request.RequestUri;
@@ -283,7 +407,10 @@ sealed class FixtureHandler(Func<Uri, HttpResponseMessage> responseFactory) : Ht
 
 sealed class BlockingHandler : HttpMessageHandler
 {
-    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken
+    )
     {
         await Task.Delay(Timeout.Infinite, cancellationToken);
         throw new InvalidOperationException("Unreachable");
@@ -296,17 +423,28 @@ sealed class StallingStream : Stream
     public override bool CanSeek => false;
     public override bool CanWrite => false;
     public override long Length => throw new NotSupportedException();
-    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+
     public override void Flush() => throw new NotSupportedException();
+
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
     public override void SetLength(long value) => throw new NotSupportedException();
+
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         return 0;
     }
+
     public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
     {
         await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);

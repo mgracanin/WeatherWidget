@@ -36,15 +36,22 @@ internal sealed class DispatcherRefreshScheduler : IRefreshScheduler
         timer.Stop();
         var refresh = pending;
         pending = null;
-        if (refresh != null) await RunAsync(refresh);
+        if (refresh != null)
+            await RunAsync(refresh);
     }
 
     public void Post(Func<Task> refresh) => dispatcher.BeginInvoke(() => RunAsync(refresh));
 
     private async Task RunAsync(Func<Task> refresh)
     {
-        try { await refresh(); }
-        catch (Exception ex) { log("Scheduled weather refresh failed: " + ex); }
+        try
+        {
+            await refresh();
+        }
+        catch (Exception ex)
+        {
+            log("Scheduled weather refresh failed: " + ex);
+        }
     }
 
     public void Dispose()

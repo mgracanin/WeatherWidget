@@ -1,6 +1,6 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -20,7 +20,10 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        LegacyArtwork.RootOverride=Path.Combine(Path.GetTempPath(),"WeatherWidgetNoLegacy-"+Guid.NewGuid().ToString("N"));
+        LegacyArtwork.RootOverride = Path.Combine(
+            Path.GetTempPath(),
+            "WeatherWidgetNoLegacy-" + Guid.NewGuid().ToString("N")
+        );
         if (args.Contains("--desktop-checks"))
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         _ = PreviewRenderer.FixtureApp;
@@ -28,14 +31,29 @@ internal static partial class Program
         var dispatcher = Dispatcher.CurrentDispatcher;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
         var exitCode = 0;
-        dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(async () =>
-        {
-            try { exitCode = args.Contains("--desktop-checks") ? await DesktopChecks() : args.Contains("--render-settings") ? await SettingsChecks.Render() : args.Contains("--benchmark-render", StringComparer.OrdinalIgnoreCase) ? await PreviewRenderer.BenchmarkAsync(fixture,args.Last()) : args.Contains("--render-previews", StringComparer.OrdinalIgnoreCase)
-                    ? await PreviewRenderer.RenderAsync(fixture)
-                    : await RunAll(); }
-            catch (Exception exception) { Console.Error.WriteLine($"Harness error: {exception}"); exitCode = 1; }
-            dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
-        }));
+        dispatcher.BeginInvoke(
+            DispatcherPriority.Normal,
+            new Action(async () =>
+            {
+                try
+                {
+                    exitCode =
+                        args.Contains("--desktop-checks") ? await DesktopChecks()
+                        : args.Contains("--render-settings") ? await SettingsChecks.Render()
+                        : args.Contains("--benchmark-render", StringComparer.OrdinalIgnoreCase)
+                            ? await PreviewRenderer.BenchmarkAsync(fixture, args.Last())
+                        : args.Contains("--render-previews", StringComparer.OrdinalIgnoreCase)
+                            ? await PreviewRenderer.RenderAsync(fixture)
+                        : await RunAll();
+                }
+                catch (Exception exception)
+                {
+                    Console.Error.WriteLine($"Harness error: {exception}");
+                    exitCode = 1;
+                }
+                dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal);
+            })
+        );
         Dispatcher.Run();
         Environment.ExitCode = exitCode;
     }
@@ -44,7 +62,10 @@ internal static partial class Program
     {
         var app = PreviewRenderer.FixtureApp;
         using var menu = TrayController.BuildTrayMenu(app.BuildWidgetMenu);
-        var opening = typeof(System.Windows.Forms.ToolStripDropDown).GetMethod("OnOpening", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var opening = typeof(System.Windows.Forms.ToolStripDropDown).GetMethod(
+            "OnOpening",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance
+        )!;
         var previous = app.Settings.Locked;
         try
         {
@@ -52,58 +73,111 @@ internal static partial class Program
             {
                 app.Settings.Locked = i == 0;
                 var args = new System.ComponentModel.CancelEventArgs(true);
-                opening.Invoke(menu, new object[] {args});
-                if (args.Cancel || menu.Items.Count == 0) throw new Exception("First opening was cancelled despite populated items.");
-                var items=menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().ToArray();
-                if(items.Any(item=>item.HasDropDownItems))throw new Exception("Preferences should not be nested in the tray menu.");
-                if(!items.Any(item=>item.Text is "Settings…" or "Postavke…"))throw new Exception("Settings entry missing.");
-                if(items.Length>6)throw new Exception("Tray menu has too many actions.");
-                if(!items.Any(item=>item.Text is "Lock position" or "Zaključaj položaj" && item.Checked==app.Settings.Locked))throw new Exception("Tray lock state is stale.");
+                opening.Invoke(menu, new object[] { args });
+                if (args.Cancel || menu.Items.Count == 0)
+                    throw new Exception("First opening was cancelled despite populated items.");
+                var items = menu.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().ToArray();
+                if (items.Any(item => item.HasDropDownItems))
+                    throw new Exception("Preferences should not be nested in the tray menu.");
+                if (!items.Any(item => item.Text is "Settings…" or "Postavke…"))
+                    throw new Exception("Settings entry missing.");
+                if (items.Length > 6)
+                    throw new Exception("Tray menu has too many actions.");
+                if (
+                    !items.Any(item =>
+                        item.Text is "Lock position" or "Zaključaj položaj" && item.Checked == app.Settings.Locked
+                    )
+                )
+                    throw new Exception("Tray lock state is stale.");
             }
         }
-        finally { app.Settings.Locked = previous; }
+        finally
+        {
+            app.Settings.Locked = previous;
+        }
         return Task.CompletedTask;
     }
+
     private static async Task PlacementRecovery()
     {
-        var settings=new AppSettings {Left=-1100,Top=700,Locked=true};
-        var original=new System.Drawing.Rectangle(-1920,0,1920,1080);
-        var temporary=new System.Drawing.Rectangle(0,0,1024,768);
-        var desired=WidgetWindow.DesiredPosition(settings,0,0);
-        var fallback=WidgetWindow.FitPosition(desired,130,67,temporary);
-        if(fallback.X!=0 || fallback.Y!=700) throw new Exception("Disconnected display fallback is not visible.");
-        var restored=WidgetWindow.FitPosition(WidgetWindow.DesiredPosition(settings,fallback.X,fallback.Y),130,67,original);
-        if(restored!=desired || settings.Left!=-1100 || settings.Top!=700) throw new Exception("Temporary fallback replaced the preferred position.");
-        settings.Left=1800;settings.Top=950;
-        var reduced=WidgetWindow.FitPosition(WidgetWindow.DesiredPosition(settings,0,0),260,134,temporary);
-        if(reduced.X!=764 || reduced.Y!=634) throw new Exception("Reduced resolution/large widget is not clamped.");
-        var full=WidgetWindow.FitPosition(WidgetWindow.DesiredPosition(settings,reduced.X,reduced.Y),130,67,new(0,0,1920,1080));
-        if(full.X!=1800-10 || full.Y!=950) throw new Exception("Restored resolution did not return to the preferred edge.");
-        settings.Left=null;settings.Top=null;
-        if(WidgetWindow.DesiredPosition(settings,40,50)!=new System.Drawing.Point(40,50)) throw new Exception("First-run position lost.");
-        var app=PreviewRenderer.FixtureApp;
-        var previous=app.Settings;
-        var property=typeof(App).GetProperty(nameof(App.Settings))!;
-        WidgetWindow? window=null;
+        var settings = new AppSettings
+        {
+            Left = -1100,
+            Top = 700,
+            Locked = true,
+        };
+        var original = new System.Drawing.Rectangle(-1920, 0, 1920, 1080);
+        var temporary = new System.Drawing.Rectangle(0, 0, 1024, 768);
+        var desired = WidgetWindow.DesiredPosition(settings, 0, 0);
+        var fallback = WidgetWindow.FitPosition(desired, 130, 67, temporary);
+        if (fallback.X != 0 || fallback.Y != 700)
+            throw new Exception("Disconnected display fallback is not visible.");
+        var restored = WidgetWindow.FitPosition(
+            WidgetWindow.DesiredPosition(settings, fallback.X, fallback.Y),
+            130,
+            67,
+            original
+        );
+        if (restored != desired || settings.Left != -1100 || settings.Top != 700)
+            throw new Exception("Temporary fallback replaced the preferred position.");
+        settings.Left = 1800;
+        settings.Top = 950;
+        var reduced = WidgetWindow.FitPosition(WidgetWindow.DesiredPosition(settings, 0, 0), 260, 134, temporary);
+        if (reduced.X != 764 || reduced.Y != 634)
+            throw new Exception("Reduced resolution/large widget is not clamped.");
+        var full = WidgetWindow.FitPosition(
+            WidgetWindow.DesiredPosition(settings, reduced.X, reduced.Y),
+            130,
+            67,
+            new(0, 0, 1920, 1080)
+        );
+        if (full.X != 1800 - 10 || full.Y != 950)
+            throw new Exception("Restored resolution did not return to the preferred edge.");
+        settings.Left = null;
+        settings.Top = null;
+        if (WidgetWindow.DesiredPosition(settings, 40, 50) != new System.Drawing.Point(40, 50))
+            throw new Exception("First-run position lost.");
+        var app = PreviewRenderer.FixtureApp;
+        var previous = app.Settings;
+        var property = typeof(App).GetProperty(nameof(App.Settings))!;
+        WidgetWindow? window = null;
         try
         {
-            var area=System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
-            settings.Left=area.Left+50;settings.Top=area.Top+60;
-            property.SetValue(app,settings);
-            window=new WidgetWindow(app, _ => { });
-            var handle=new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
-            Native.SetWindowPos(handle,0,area.Left+200,area.Top+200,0,0,Native.NoActivate|Native.NoSize|0x4);
+            var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+            settings.Left = area.Left + 50;
+            settings.Top = area.Top + 60;
+            property.SetValue(app, settings);
+            window = new WidgetWindow(app, _ => { });
+            var handle = new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle();
+            Native.SetWindowPos(
+                handle,
+                0,
+                area.Left + 200,
+                area.Top + 200,
+                0,
+                0,
+                Native.NoActivate | Native.NoSize | 0x4
+            );
             window.SavePosition(); // Even explicit saves cannot replace a locked anchor.
-            if(settings.Left!=area.Left+50 || settings.Top!=area.Top+60) throw new Exception("Locked save overwrote the anchor.");
+            if (settings.Left != area.Left + 50 || settings.Top != area.Top + 60)
+                throw new Exception("Locked save overwrote the anchor.");
             // Exercise the scheduled display recovery with the native window displaced.
-            settings.Locked=false;
-            Native.SendMessageTimeout(handle,0x007E,0,0,0,1000,out _);
+            settings.Locked = false;
+            Native.SendMessageTimeout(handle, 0x007E, 0, 0, 0, 1000, out _);
             await Task.Delay(TimeSpan.FromSeconds(2.5));
-            Native.GetWindowRect(handle,out var rect);
-            if(rect.Left!=settings.Left || rect.Top!=settings.Top) throw new Exception($"Native window {rect.Left},{rect.Top} did not return to {settings.Left},{settings.Top}; size {rect.Width}x{rect.Height}; alive={window.IsNativeWindowAlive}.");
+            Native.GetWindowRect(handle, out var rect);
+            if (rect.Left != settings.Left || rect.Top != settings.Top)
+                throw new Exception(
+                    $"Native window {rect.Left},{rect.Top} did not return to {settings.Left},{settings.Top}; size {rect.Width}x{rect.Height}; alive={window.IsNativeWindowAlive}."
+                );
         }
-        finally { window?.Close();property.SetValue(app,previous); }
+        finally
+        {
+            window?.Close();
+            property.SetValue(app, previous);
+        }
     }
+
     private static async Task<int> RunAll()
     {
         var tests = new (string Name, Func<Task> Run)[]
@@ -142,18 +216,35 @@ internal static partial class Program
             ("editor resynchronizes controls after a concurrent resize and lock", SettingsChecks.Reapply),
             ("editor merges concurrent changes and rebases after apply", SettingsChecks.Merge),
             ("all editor preferences persist without overwriting placement or alerts", SettingsChecks.Persistence),
-            ("save/startup failures leave live settings unchanged and roll back registration", SettingsChecks.SaveFailures),
+            (
+                "save/startup failures leave live settings unchanged and roll back registration",
+                SettingsChecks.SaveFailures
+            ),
             ("settings controls apply draft choices, cancel edits and retain failed saves", SettingsChecks.Editor),
-            ("saved locations persist, normalize and isolate drafts; temperature trends respect freshness", LocationPreferenceChecks.Run),
-            ("IP discovery validates bounded HTTPS responses and respects Windows denial", LocationDiscoveryChecks.Provider),
+            (
+                "saved locations persist, normalize and isolate drafts; temperature trends respect freshness",
+                LocationPreferenceChecks.Run
+            ),
+            (
+                "IP discovery validates bounded HTTPS responses and respects Windows denial",
+                LocationDiscoveryChecks.Provider
+            ),
             ("discovery is explicit, drafts results and cancels on editor close", LocationDiscoveryChecks.Editor),
-            ("local legacy import validates PNGs, reloads art and safely falls back", LegacyArtworkChecks.Run)
+            ("local legacy import validates PNGs, reloads art and safely falls back", LegacyArtworkChecks.Run),
         };
         var failures = 0;
         foreach (var test in tests)
         {
-            try { await test.Run(); Console.WriteLine($"PASS {test.Name}"); }
-            catch (Exception exception) { failures++; Console.Error.WriteLine($"FAIL {test.Name}: {exception.Message}"); }
+            try
+            {
+                await test.Run();
+                Console.WriteLine($"PASS {test.Name}");
+            }
+            catch (Exception exception)
+            {
+                failures++;
+                Console.Error.WriteLine($"FAIL {test.Name}: {exception.Message}");
+            }
         }
         Console.WriteLine($"{tests.Length - failures}/{tests.Length} controller checks passed");
         return failures == 0 ? 0 : 1;
@@ -162,7 +253,8 @@ internal static partial class Program
     private static async Task ForecastCloseRegression()
     {
         var window = new ForecastWindow();
-        int closingCount = 0, closedCount = 0;
+        int closingCount = 0,
+            closedCount = 0;
         window.Closing += (_, _) =>
         {
             closingCount++;
@@ -177,13 +269,21 @@ internal static partial class Program
         Equal(1, closingCount);
         Equal(1, closedCount);
     }
+
     private sealed class ManualScheduler : IRefreshScheduler
     {
         public TimeSpan Delay { get; private set; }
         public Func<Task>? Pending { get; private set; }
         public Func<Task>? Posted { get; private set; }
-        public void Schedule(TimeSpan delay, Func<Task> refresh) { Delay = delay; Pending = refresh; }
+
+        public void Schedule(TimeSpan delay, Func<Task> refresh)
+        {
+            Delay = delay;
+            Pending = refresh;
+        }
+
         public void Post(Func<Task> refresh) => Posted = refresh;
+
         public void Dispose() => Pending = null;
     }
 
@@ -192,14 +292,20 @@ internal static partial class Program
         var dispatcher = Dispatcher.CurrentDispatcher;
         using var scheduler = new DispatcherRefreshScheduler(dispatcher);
         var posted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await Task.Run(() => scheduler.Post(() =>
-        {
-            posted.TrySetResult(dispatcher.CheckAccess());
-            return Task.CompletedTask;
-        }));
+        await Task.Run(() =>
+            scheduler.Post(() =>
+            {
+                posted.TrySetResult(dispatcher.CheckAccess());
+                return Task.CompletedTask;
+            })
+        );
         True(await posted.Task.WaitAsync(TimeSpan.FromSeconds(5)));
         var fired = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        scheduler.Schedule(TimeSpan.Zero, () => { fired.TrySetResult(false); return Task.CompletedTask; });
+        scheduler.Schedule(TimeSpan.Zero, () =>
+        {
+            fired.TrySetResult(false);
+            return Task.CompletedTask;
+        });
         scheduler.Schedule(TimeSpan.FromMilliseconds(10), () =>
         {
             fired.TrySetResult(dispatcher.CheckAccess());
@@ -212,8 +318,11 @@ internal static partial class Program
     {
         public TimeSpan Delay { get; private set; }
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
         public override DateTimeOffset GetUtcNow() => Now;
+
         public Action? Fire { get; private set; }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             Delay = dueTime;
@@ -225,7 +334,9 @@ internal static partial class Program
     private static async Task SchedulerFaults()
     {
         var logged = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var scheduler = new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher, text => logged.TrySetResult(text));
+        using var scheduler = new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher, text =>
+            logged.TrySetResult(text)
+        );
         scheduler.Post(() => throw new InvalidOperationException("posted fault"));
         True((await logged.Task.WaitAsync(TimeSpan.FromSeconds(5))).Contains("posted fault"));
 
@@ -244,11 +355,21 @@ internal static partial class Program
         var scheduler = new ManualScheduler();
         var logs = new List<string>();
         int requests = 0;
-        using var http = new HttpClient(new FixtureHandler(_ =>
-            ++requests == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Ok(fixture)));
+        using var http = new HttpClient(
+            new FixtureHandler(_ =>
+                ++requests == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Ok(fixture)
+            )
+        );
         using var client = new WeatherClient(http);
         var clock = new TimeoutClock();
-        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, logs.Add, clock);
+        using var controller = new WeatherController(
+            Settings(),
+            scheduler,
+            client,
+            workspace.CachePath,
+            logs.Add,
+            clock
+        );
         int notifications = 0;
         controller.Changed += () => throw new InvalidOperationException("test subscriber");
         controller.Changed += () => notifications++;
@@ -273,7 +394,14 @@ internal static partial class Program
         var handler = new BlockingHandler();
         using var http = new HttpClient(handler);
         using var client = new WeatherClient(http);
-        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { }, clock);
+        using var controller = new WeatherController(
+            Settings(),
+            scheduler,
+            client,
+            workspace.CachePath,
+            _ => { },
+            clock
+        );
         var pending = controller.RefreshAsync();
         await handler.RequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Equal(TimeSpan.FromSeconds(25), clock.Delay);
@@ -290,10 +418,20 @@ internal static partial class Program
         var scheduler = new ManualScheduler();
         var clock = new TimeoutClock();
         int calls = 0;
-        using var http = new HttpClient(new FixtureHandler(_ =>
-            ++calls <= 6 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Ok(fixture)));
+        using var http = new HttpClient(
+            new FixtureHandler(_ =>
+                ++calls <= 6 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Ok(fixture)
+            )
+        );
         using var client = new WeatherClient(http);
-        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { }, clock);
+        using var controller = new WeatherController(
+            Settings(),
+            scheduler,
+            client,
+            workspace.CachePath,
+            _ => { },
+            clock
+        );
         Equal(TimeSpan.FromMinutes(15), scheduler.Delay);
         foreach (var seconds in new[] { 60, 120, 240, 480, 900, 900 })
         {
@@ -318,12 +456,16 @@ internal static partial class Program
         using var workspace = new TestWorkspace();
         var scheduler = new ManualScheduler();
         int calls = 0;
-        using var http = new HttpClient(new FixtureHandler(_ => ++calls switch
-        {
-            2 => throw new OperationCanceledException(),
-            9 => Ok(fixture),
-            _ => throw new HttpRequestException(HttpRequestError.NameResolutionError, "DNS unavailable")
-        }));
+        using var http = new HttpClient(
+            new FixtureHandler(_ =>
+                ++calls switch
+                {
+                    2 => throw new OperationCanceledException(),
+                    9 => Ok(fixture),
+                    _ => throw new HttpRequestException(HttpRequestError.NameResolutionError, "DNS unavailable"),
+                }
+            )
+        );
         using var client = new WeatherClient(http);
         using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { });
         controller.ScheduleRefresh(resumed: true);
@@ -346,17 +488,32 @@ internal static partial class Program
         var scheduler = new ManualScheduler();
         var clock = new TimeoutClock { Now = DateTimeOffset.FromUnixTimeSeconds(1800000000) };
         int calls = 0;
-        using var http = new HttpClient(new FixtureHandler(_ =>
-        {
-            if (++calls == 1) throw new HttpRequestException("DNS unavailable");
-            if (calls == 5) return Ok(fixture);
-            var response = new HttpResponseMessage(calls == 3 ? HttpStatusCode.TooManyRequests : HttpStatusCode.ServiceUnavailable);
-            if (calls == 3) response.Headers.RetryAfter = new(TimeSpan.FromMinutes(20));
-            if (calls == 4) response.Headers.RetryAfter = new(clock.Now.AddMinutes(25));
-            return response;
-        }));
+        using var http = new HttpClient(
+            new FixtureHandler(_ =>
+            {
+                if (++calls == 1)
+                    throw new HttpRequestException("DNS unavailable");
+                if (calls == 5)
+                    return Ok(fixture);
+                var response = new HttpResponseMessage(
+                    calls == 3 ? HttpStatusCode.TooManyRequests : HttpStatusCode.ServiceUnavailable
+                );
+                if (calls == 3)
+                    response.Headers.RetryAfter = new(TimeSpan.FromMinutes(20));
+                if (calls == 4)
+                    response.Headers.RetryAfter = new(clock.Now.AddMinutes(25));
+                return response;
+            })
+        );
         using var client = new WeatherClient(http);
-        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { }, clock);
+        using var controller = new WeatherController(
+            Settings(),
+            scheduler,
+            client,
+            workspace.CachePath,
+            _ => { },
+            clock
+        );
         controller.ScheduleRefresh(resumed: true);
         await scheduler.Posted!();
         clock.Now += scheduler.Delay;
@@ -408,7 +565,11 @@ internal static partial class Program
             True(matching.Controller.Offline);
         }
 
-        using var mismatched = NewController(workspace.CachePath, Settings("Split", 43.508, 16.44), new FixtureHandler(_ => Ok("{}")));
+        using var mismatched = NewController(
+            workspace.CachePath,
+            Settings("Split", 43.508, 16.44),
+            new FixtureHandler(_ => Ok("{}"))
+        );
         True(mismatched.Controller.Snapshot is null);
         True(!mismatched.Controller.Offline);
     }
@@ -450,8 +611,14 @@ internal static partial class Program
         var snapshot = await BuildFixtureSnapshot();
         using var workspace = new TestWorkspace();
         await workspace.WriteCache(JsonSerializer.Serialize(snapshot));
-        using var harness = NewController(workspace.CachePath, Settings(), new FixtureHandler(_ =>
-            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("temporary outage") }));
+        using var harness = NewController(
+            workspace.CachePath,
+            Settings(),
+            new FixtureHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = new StringContent("temporary outage"),
+            })
+        );
         var previous = harness.Controller.Snapshot;
 
         await harness.Controller.RefreshAsync();
@@ -485,7 +652,11 @@ internal static partial class Program
     {
         using var workspace = new TestWorkspace();
         var calls = 0;
-        var handler = new FixtureHandler(_ => Interlocked.Increment(ref calls) == 1 ? Ok("{\"timezone\":\"Europe/Zagreb\",\"current\":null}") : Ok(fixture));
+        var handler = new FixtureHandler(_ =>
+            Interlocked.Increment(ref calls) == 1
+                ? Ok("{\"timezone\":\"Europe/Zagreb\",\"current\":null}")
+                : Ok(fixture)
+        );
         using var harness = NewController(workspace.CachePath, Settings(), handler);
 
         await harness.Controller.RefreshAsync();
@@ -506,7 +677,8 @@ internal static partial class Program
         var calls = 0;
         var handler = new FixtureHandler(_ =>
         {
-            if (Interlocked.Increment(ref calls) == 1) throw new IOException("fixture read failed");
+            if (Interlocked.Increment(ref calls) == 1)
+                throw new IOException("fixture read failed");
             return Ok(fixture);
         });
         using var harness = NewController(workspace.CachePath, Settings(), handler);
@@ -600,9 +772,12 @@ internal static partial class Program
         var path = workspace.SettingsPath;
         workspace.EnsureDirectory();
         var logs = new List<string>();
-        await File.WriteAllTextAsync(path, """
+        await File.WriteAllTextAsync(
+            path,
+            """
             {"CityName":null,"TemperatureUnit":"kelvin","WindUnit":"feet","Theme":"dark","Scale":4,"DetailScale":2.5,"Language":"de","Left":-100001,"Top":null,"Latitude":91,"Longitude":16}
-            """);
+            """
+        );
         var invalid = AppSettings.Load(path, logs.Add);
         Equal("Zagreb", invalid.CityName);
         Equal(45.81444, invalid.Latitude);
@@ -615,11 +790,39 @@ internal static partial class Program
         Equal("system", invalid.Language);
         True(invalid.Left is null && invalid.Top is null);
 
-        var allowedCases = new (string Json, string Temperature, string Wind, string Theme, double Scale, string Language)[]
+        var allowedCases = new (
+            string Json,
+            string Temperature,
+            string Wind,
+            string Theme,
+            double Scale,
+            string Language
+        )[]
         {
-            ("\"TemperatureUnit\":\"fahrenheit\",\"WindUnit\":\"mph\",\"Theme\":\"classic\",\"Scale\":3,\"Language\":\"hr\"", "fahrenheit", "mph", "classic", 3, "hr"),
-            ("\"TemperatureUnit\":\"F\",\"WindUnit\":\"m/s\",\"Theme\":\"modern\",\"Scale\":0.5,\"Language\":\"en\"", "fahrenheit", "ms", "modern", .5, "en"),
-            ("\"TemperatureUnit\":\"celsius\",\"WindUnit\":\"kmh\",\"Theme\":\"modern\",\"Scale\":1,\"Language\":\"system\"", "celsius", "kmh", "modern", 1, "system")
+            (
+                "\"TemperatureUnit\":\"fahrenheit\",\"WindUnit\":\"mph\",\"Theme\":\"classic\",\"Scale\":3,\"Language\":\"hr\"",
+                "fahrenheit",
+                "mph",
+                "classic",
+                3,
+                "hr"
+            ),
+            (
+                "\"TemperatureUnit\":\"F\",\"WindUnit\":\"m/s\",\"Theme\":\"modern\",\"Scale\":0.5,\"Language\":\"en\"",
+                "fahrenheit",
+                "ms",
+                "modern",
+                .5,
+                "en"
+            ),
+            (
+                "\"TemperatureUnit\":\"celsius\",\"WindUnit\":\"kmh\",\"Theme\":\"modern\",\"Scale\":1,\"Language\":\"system\"",
+                "celsius",
+                "kmh",
+                "modern",
+                1,
+                "system"
+            ),
         };
         foreach (var item in allowedCases)
         {
@@ -640,23 +843,67 @@ internal static partial class Program
 
     private static async Task ForecastLayoutAndAssets()
     {
-        for(int code=0;code<=99;code++)foreach(bool day in new[]{true,false})foreach(bool expanded in new[]{true,false})
-        {
-            var art=WeatherArt.Background(code,day,expanded);
-            True(art is System.Windows.Media.DrawingImage {IsFrozen:true},"Original art must be frozen vector scenes.");
-            Equal(expanded?264d:130d,art.Width);Equal(expanded?194d:67d,art.Height);
-        }
-        True((!Directory.Exists(Path.Combine(AppContext.BaseDirectory,"Assets","WeatherGadget")) || !Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory,"Assets","WeatherGadget"),"*",SearchOption.AllDirectories).Any()),"Legacy images must not ship.");
-        True((!Directory.Exists(Path.Combine(AppContext.BaseDirectory,"Assets","WinPrognoza")) || !Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory,"Assets","WinPrognoza"),"*",SearchOption.AllDirectories).Any()),"Legacy cards must not ship.");
+        for (int code = 0; code <= 99; code++)
+            foreach (bool day in new[] { true, false })
+            foreach (bool expanded in new[] { true, false })
+            {
+                var art = WeatherArt.Background(code, day, expanded);
+                True(
+                    art is System.Windows.Media.DrawingImage { IsFrozen: true },
+                    "Original art must be frozen vector scenes."
+                );
+                Equal(expanded ? 264d : 130d, art.Width);
+                Equal(expanded ? 194d : 67d, art.Height);
+            }
+        True(
+            (
+                !Directory.Exists(Path.Combine(AppContext.BaseDirectory, "Assets", "WeatherGadget"))
+                || !Directory
+                    .EnumerateFiles(
+                        Path.Combine(AppContext.BaseDirectory, "Assets", "WeatherGadget"),
+                        "*",
+                        SearchOption.AllDirectories
+                    )
+                    .Any()
+            ),
+            "Legacy images must not ship."
+        );
+        True(
+            (
+                !Directory.Exists(Path.Combine(AppContext.BaseDirectory, "Assets", "WinPrognoza"))
+                || !Directory
+                    .EnumerateFiles(
+                        Path.Combine(AppContext.BaseDirectory, "Assets", "WinPrognoza"),
+                        "*",
+                        SearchOption.AllDirectories
+                    )
+                    .Any()
+            ),
+            "Legacy cards must not ship."
+        );
         await PreviewRenderer.VerifyCompactCardLayoutAsync(fixture);
 
         var source = await BuildFixtureSnapshot();
         var now = DateTimeOffset.UtcNow;
-        var hourFloor = new DateTimeOffset(now.UtcDateTime.Year, now.UtcDateTime.Month, now.UtcDateTime.Day, now.UtcDateTime.Hour, 0, 0, TimeSpan.Zero);
+        var hourFloor = new DateTimeOffset(
+            now.UtcDateTime.Year,
+            now.UtcDateTime.Month,
+            now.UtcDateTime.Day,
+            now.UtcDateTime.Hour,
+            0,
+            0,
+            TimeSpan.Zero
+        );
         var zone = TimeZoneInfo.FindSystemTimeZoneById(source.TimeZoneId);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-        var hourly = Enumerable.Range(0, 24 * 7).Select(i => source.Hourly[i % source.Hourly.Count] with { TimeUtc = hourFloor.AddHours(i) }).ToArray();
-        var daily = Enumerable.Range(0, 7).Select(i => source.Daily[i % source.Daily.Count] with { Date = today.AddDays(i) }).ToArray();
+        var hourly = Enumerable
+            .Range(0, 24 * 7)
+            .Select(i => source.Hourly[i % source.Hourly.Count] with { TimeUtc = hourFloor.AddHours(i) })
+            .ToArray();
+        var daily = Enumerable
+            .Range(0, 7)
+            .Select(i => source.Daily[i % source.Daily.Count] with { Date = today.AddDays(i) })
+            .ToArray();
         var current = source.Current with { TimeUtc = now };
         var currentSnapshot = source with { FetchedAtUtc = now, Current = current, Hourly = hourly, Daily = daily };
 
@@ -681,9 +928,11 @@ internal static partial class Program
             Equal(194d, background.Source.Height);
             var scroll = content.Children.OfType<ScrollViewer>().Single();
             Equal(12, ((StackPanel)scroll.Content).Children.Count);
-            var firstHour=(StackPanel)((StackPanel)scroll.Content).Children[0];
-            True(firstHour.Children.OfType<TextBlock>().Any(label=>AutomationProperties.GetName(label).Length>0),
-                "Hourly weather symbol is missing its accessible condition description.");
+            var firstHour = (StackPanel)((StackPanel)scroll.Content).Children[0];
+            True(
+                firstHour.Children.OfType<TextBlock>().Any(label => AutomationProperties.GetName(label).Length > 0),
+                "Hourly weather symbol is missing its accessible condition description."
+            );
             var labels = CollectText(scene);
             True(labels.Contains("°F", StringComparison.Ordinal), "Temperature unit label missing.");
             True(labels.Contains("mph", StringComparison.Ordinal), "Wind unit label missing.");
@@ -692,56 +941,93 @@ internal static partial class Program
             True(labels.Contains("5-day forecast", StringComparison.Ordinal), "Daily view control missing.");
 
             daily[0] = daily[0] with { LowC = -0.2 };
-            window.Update(currentSnapshot with { Daily = daily }, "en", "C", "km/h", isOffline: true, lastError: null, nowUtc: now);
+            window.Update(
+                currentSnapshot with
+                {
+                    Daily = daily,
+                },
+                "en",
+                "C",
+                "km/h",
+                isOffline: true,
+                lastError: null,
+                nowUtc: now
+            );
             True(CollectText(scene).Contains("↓ 0°C", StringComparison.Ordinal), "Forecast low showed signed zero.");
 
-            var dailyButton = content.Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Daily forecast");
+            var dailyButton = content
+                .Children.OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "Daily forecast");
             dailyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, dailyButton));
             var dailyColumns = content.Children.OfType<StackPanel>().Single();
             Equal(5, dailyColumns.Children.Count);
         }
-        finally { window.RequestClose(); }
+        finally
+        {
+            window.RequestClose();
+        }
 
-        var settings = new AppSettings {CityName="Zagreb", Latitude=45.81, Longitude=15.98,
-            SavedLocations=[new WeatherLocation("Split",43.51,16.44)]};
+        var settings = new AppSettings
+        {
+            CityName = "Zagreb",
+            Latitude = 45.81,
+            Longitude = 15.98,
+            SavedLocations = [new WeatherLocation("Split", 43.51, 16.44)],
+        };
         WeatherLocation? chosen = null;
-        var forecast = new ForecastWindow(settings, city=>chosen=city);
+        var forecast = new ForecastWindow(settings, city => chosen = city);
         try
         {
             forecast.ShowLoadingLocation(settings.CityName, true);
             var view = (Canvas)((Viewbox)forecast.Content).Child;
             var picker = view.Children.OfType<Canvas>().Single().Children.OfType<ComboBox>().Single();
             picker.ApplyTemplate();
-            True(picker.Template.FindName("PART_Popup",picker) is System.Windows.Controls.Primitives.Popup,
-                "Forecast picker template has no dropdown popup.");
-            True(UiChrome.IsInteractiveSource(picker) && UiChrome.IsInteractiveSource(new ComboBoxItem()),
-                "Forecast header would treat a city-picker click as a drag.");
-            picker.SelectedIndex=1;
+            True(
+                picker.Template.FindName("PART_Popup", picker) is System.Windows.Controls.Primitives.Popup,
+                "Forecast picker template has no dropdown popup."
+            );
+            True(
+                UiChrome.IsInteractiveSource(picker) && UiChrome.IsInteractiveSource(new ComboBoxItem()),
+                "Forecast header would treat a city-picker click as a drag."
+            );
+            picker.SelectedIndex = 1;
             await Dispatcher.Yield();
-            Equal("Split",chosen?.Name);
+            Equal("Split", chosen?.Name);
         }
-        finally { forecast.RequestClose(); }
+        finally
+        {
+            forecast.RequestClose();
+        }
 
         var scaled = new ForecastWindow(new AppSettings { DetailScale = 1.5 });
         try
         {
-            Equal(ForecastWindow.SceneWidth*1.5, scaled.Width);
-            Equal(ForecastWindow.SceneHeight*1.5, scaled.Height);
+            Equal(ForecastWindow.SceneWidth * 1.5, scaled.Width);
+            Equal(ForecastWindow.SceneHeight * 1.5, scaled.Height);
             Equal(ForecastWindow.SceneWidth / ForecastWindow.SceneHeight, scaled.Width / scaled.Height);
         }
-        finally { scaled.RequestClose(); }
+        finally
+        {
+            scaled.RequestClose();
+        }
     }
 
     private static Task EmbeddedIconFrames()
     {
         using var stream = typeof(App).Assembly.GetManifestResourceStream("WeatherWidget.Brand.Icon")
             ?? throw new InvalidOperationException("Embedded tray icon resource was not found in the app assembly.");
-        var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(stream,
+        var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(
+            stream,
             System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
-            System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-        var sizes = decoder.Frames.Select(frame => $"{frame.PixelWidth}x{frame.PixelHeight}").ToHashSet(StringComparer.Ordinal);
+            System.Windows.Media.Imaging.BitmapCacheOption.OnLoad
+        );
+        var sizes = decoder
+            .Frames.Select(frame => $"{frame.PixelWidth}x{frame.PixelHeight}")
+            .ToHashSet(StringComparer.Ordinal);
         Equal(9, decoder.Frames.Count);
-        foreach (var size in new[] { "16x16", "20x20", "24x24", "32x32", "40x40", "48x48", "64x64", "128x128", "256x256" })
+        foreach (
+            var size in new[] { "16x16", "20x20", "24x24", "32x32", "40x40", "48x48", "64x64", "128x128", "256x256" }
+        )
             True(sizes.Contains(size), $"Embedded icon frame {size} was missing.");
         return Task.CompletedTask;
     }
@@ -754,18 +1040,24 @@ internal static partial class Program
 
         void Walk(DependencyObject node)
         {
-            if (node is TextBlock text) result.Append(text.Text).Append('\n');
+            if (node is TextBlock text)
+                result.Append(text.Text).Append('\n');
             if (node is Panel panel)
             {
-                foreach (UIElement child in panel.Children) Walk(child);
+                foreach (UIElement child in panel.Children)
+                    Walk(child);
             }
             else if (node is ContentControl content)
             {
-                if (content.Content is string value) result.Append(value).Append('\n');
-                else if (content.Content is DependencyObject contentNode) Walk(contentNode);
+                if (content.Content is string value)
+                    result.Append(value).Append('\n');
+                else if (content.Content is DependencyObject contentNode)
+                    Walk(contentNode);
             }
-            else if (node is ScrollViewer scroll && scroll.Content is DependencyObject scrollNode) Walk(scrollNode);
-            else if (node is Viewbox viewbox && viewbox.Child is DependencyObject viewboxChild) Walk(viewboxChild);
+            else if (node is ScrollViewer scroll && scroll.Content is DependencyObject scrollNode)
+                Walk(scrollNode);
+            else if (node is Viewbox viewbox && viewbox.Child is DependencyObject viewboxChild)
+                Walk(viewboxChild);
         }
     }
 
@@ -777,59 +1069,115 @@ internal static partial class Program
     }
 
     private static AppSettings Settings(string name = "Zagreb", double latitude = 45.815, double longitude = 15.982) =>
-        new() { CityName = name, Latitude = latitude, Longitude = longitude, Language = "en" };
+        new()
+        {
+            CityName = name,
+            Latitude = latitude,
+            Longitude = longitude,
+            Language = "en",
+        };
 
     private static ControllerHarness NewController(string cachePath, AppSettings settings, HttpMessageHandler handler)
     {
         var http = new HttpClient(handler);
         var weather = new WeatherClient(http);
-        var controller = new WeatherController(settings, new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher), weather, cachePath, _ => { });
+        var controller = new WeatherController(
+            settings,
+            new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher),
+            weather,
+            cachePath,
+            _ => { }
+        );
         return new ControllerHarness(controller, http, settings);
     }
 
-    private static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-    private static void True(bool value, string? message = null) { if (!value) throw new InvalidOperationException(message ?? "Expected true."); }
-    private static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new InvalidOperationException($"Expected '{expected}', got '{actual}'."); }
-    private static void Same(object? expected, object? actual) { if (!ReferenceEquals(expected, actual)) throw new InvalidOperationException("Expected the original object instance to remain unchanged."); }
+    private static HttpResponseMessage Ok(string json) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
-    private sealed class ControllerHarness(WeatherController controller, HttpClient http, AppSettings settings) : IDisposable
+    private static void True(bool value, string? message = null)
+    {
+        if (!value)
+            throw new InvalidOperationException(message ?? "Expected true.");
+    }
+
+    private static void Equal<T>(T expected, T actual)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new InvalidOperationException($"Expected '{expected}', got '{actual}'.");
+    }
+
+    private static void Same(object? expected, object? actual)
+    {
+        if (!ReferenceEquals(expected, actual))
+            throw new InvalidOperationException("Expected the original object instance to remain unchanged.");
+    }
+
+    private sealed class ControllerHarness(WeatherController controller, HttpClient http, AppSettings settings)
+        : IDisposable
     {
         public WeatherController Controller { get; } = controller;
         public AppSettings Settings { get; } = settings;
+
         public void UpdateSettings(string name, double latitude, double longitude)
         {
-            Settings.CityName = name; Settings.Latitude = latitude; Settings.Longitude = longitude;
+            Settings.CityName = name;
+            Settings.Latitude = latitude;
+            Settings.Longitude = longitude;
         }
+
         public void DisposeHttp() => http.Dispose();
-        public void Dispose() { Controller.Dispose(); http.Dispose(); }
+
+        public void Dispose()
+        {
+            Controller.Dispose();
+            http.Dispose();
+        }
     }
 
     private sealed class TestWorkspace : IDisposable
     {
-        private readonly string root = Path.Combine(Path.GetTempPath(), "WeatherWidget.App.Tests-" + Guid.NewGuid().ToString("N"));
+        private readonly string root = Path.Combine(
+            Path.GetTempPath(),
+            "WeatherWidget.App.Tests-" + Guid.NewGuid().ToString("N")
+        );
         public string CachePath => Path.Combine(root, "weather-cache.json");
         public string SettingsPath => Path.Combine(root, "nested", "settings.json");
+
         public void EnsureDirectory() => Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+
         public async Task WriteCache(string content)
         {
             Directory.CreateDirectory(root);
             await File.WriteAllTextAsync(CachePath, content);
         }
-        public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
     }
 
-    private sealed class FixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory) : HttpMessageHandler
+    private sealed class FixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
+        : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responseFactory(request));
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) => Task.FromResult(responseFactory(request));
     }
 
     private sealed class SupersedingHandler(string body) : HttpMessageHandler
     {
         private int count;
         public int CallCount => Volatile.Read(ref count);
-        public TaskCompletionSource FirstRequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public TaskCompletionSource FirstRequestStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
         {
             if (Interlocked.Increment(ref count) == 1)
             {
@@ -843,12 +1191,24 @@ internal static partial class Program
     private sealed class BlockingHandler : HttpMessageHandler
     {
         public TaskCompletionSource RequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource CancellationObserved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public TaskCompletionSource CancellationObserved { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
         {
             RequestStarted.TrySetResult();
-            try { await Task.Delay(Timeout.Infinite, cancellationToken); }
-            catch (OperationCanceledException) { CancellationObserved.TrySetResult(); throw; }
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                CancellationObserved.TrySetResult();
+                throw;
+            }
             throw new InvalidOperationException("Unreachable");
         }
     }

@@ -26,8 +26,14 @@ internal sealed class WeatherController : IDisposable
     private volatile bool disposed;
 
     // The application owns the client shared with city search. The controller owns its timer.
-    public WeatherController(AppSettings settings, IRefreshScheduler scheduler, WeatherClient client,
-        string? cachePath = null, Action<string>? logger = null, TimeProvider? clock = null)
+    public WeatherController(
+        AppSettings settings,
+        IRefreshScheduler scheduler,
+        WeatherClient client,
+        string? cachePath = null,
+        Action<string>? logger = null,
+        TimeProvider? clock = null
+    )
     {
         this.settings = settings;
         this.scheduler = scheduler;
@@ -47,8 +53,14 @@ internal sealed class WeatherController : IDisposable
         // A failed view must not block other views or stop the refresh timer.
         foreach (var subscriber in Delegate.EnumerateInvocationList(Changed))
         {
-            try { subscriber(); }
-            catch (Exception ex) { log("Weather change notification failed: " + ex); }
+            try
+            {
+                subscriber();
+            }
+            catch (Exception ex)
+            {
+                log("Weather change notification failed: " + ex);
+            }
         }
     }
 
@@ -70,42 +82,82 @@ internal sealed class WeatherController : IDisposable
 
     public async Task RefreshAsync(bool changedCity = false)
     {
-        if (disposed || (IsLoading && !changedCity)) return;
-        if (changedCity) { request?.Cancel(); Snapshot = null; failures = 0; recovering = false; }
+        if (disposed || (IsLoading && !changedCity))
+            return;
+        if (changedCity)
+        {
+            request?.Cancel();
+            Snapshot = null;
+            failures = 0;
+            recovering = false;
+        }
         if (clock.GetUtcNow() < providerUntil)
         {
             ScheduleNext();
-            if (changedCity) NotifyChanged();
+            if (changedCity)
+                NotifyChanged();
             return;
         }
         using var own = new CancellationTokenSource(TimeSpan.FromSeconds(25), clock);
-        request = own; IsLoading = true; Error = null; NotifyChanged();
+        request = own;
+        IsLoading = true;
+        Error = null;
+        NotifyChanged();
         var location = Location();
         try
         {
             var result = await client.FetchAsync(location, own.Token);
-            if (disposed || request != own) return;
-            Snapshot = result; Offline = false; Error = null; failures = 0; recovering = false;
+            if (disposed || request != own)
+                return;
+            Snapshot = result;
+            Offline = false;
+            Error = null;
+            failures = 0;
+            recovering = false;
             cache.Save(result);
         }
         catch (OperationCanceledException)
         {
-            if (disposed || request != own) return;
-            Offline = true; Error = UiText.T(settings.Language, "Zahtjev je istekao. Ponovni pokušaj slijedi automatski.", "Request timed out. Retrying automatically."); failures++;
+            if (disposed || request != own)
+                return;
+            Offline = true;
+            Error = UiText.T(
+                settings.Language,
+                "Zahtjev je istekao. Ponovni pokušaj slijedi automatski.",
+                "Request timed out. Retrying automatically."
+            );
+            failures++;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidDataException or ArgumentException or InvalidTimeZoneException)
+        catch (Exception ex)
+            when (ex
+                    is HttpRequestException
+                        or IOException
+                        or JsonException
+                        or InvalidDataException
+                        or ArgumentException
+                        or InvalidTimeZoneException
+            )
         {
-            if (disposed || request != own) return;
-            Offline = true; Error = ex.Message; failures++;
+            if (disposed || request != own)
+                return;
+            Offline = true;
+            Error = ex.Message;
+            failures++;
             if (ex is not (HttpRequestException { StatusCode: null } or IOException))
                 recovering = false;
-            if (ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable })
+            if (
+                ex is HttpRequestException
+                {
+                    StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable
+                }
+            )
             {
                 var now = clock.GetUtcNow();
                 var retry = (ex as WeatherProviderException)?.RetryAfter;
                 var requested = retry?.Date ?? now + (retry?.Delta ?? TimeSpan.Zero);
                 providerUntil = now + RetryDelay();
-                if (requested > providerUntil) providerUntil = requested;
+                if (requested > providerUntil)
+                    providerUntil = requested;
             }
             log("Weather refresh failed: " + ex.Message);
         }
@@ -113,7 +165,8 @@ internal sealed class WeatherController : IDisposable
         {
             if (request == own && !disposed)
             {
-                IsLoading = false; request = null;
+                IsLoading = false;
+                request = null;
                 ScheduleNext();
                 NotifyChanged();
             }
@@ -122,7 +175,8 @@ internal sealed class WeatherController : IDisposable
 
     public void ScheduleRefresh(bool resumed = false)
     {
-        if (disposed) return;
+        if (disposed)
+            return;
         scheduler.Post(() =>
         {
             if (resumed && clock.GetUtcNow() >= providerUntil)
@@ -136,7 +190,8 @@ internal sealed class WeatherController : IDisposable
 
     public void Dispose()
     {
-        if (disposed) return;
+        if (disposed)
+            return;
         disposed = true;
         scheduler.Dispose();
         request?.Cancel();

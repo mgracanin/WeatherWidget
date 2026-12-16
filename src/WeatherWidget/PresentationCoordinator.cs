@@ -12,8 +12,12 @@ internal sealed class PresentationCoordinator : IDisposable
 
     internal ForecastCoordinator Forecast { get; }
 
-    internal PresentationCoordinator(WeatherController weather, Func<WidgetWindow?> currentWidget,
-        ForecastCoordinator forecast, TrayController tray)
+    internal PresentationCoordinator(
+        WeatherController weather,
+        Func<WidgetWindow?> currentWidget,
+        ForecastCoordinator forecast,
+        TrayController tray
+    )
     {
         this.weather = weather;
         this.currentWidget = currentWidget;
@@ -28,23 +32,27 @@ internal sealed class PresentationCoordinator : IDisposable
 
     internal void PreferencesChanged(bool notificationsChanged)
     {
-        if (notificationsChanged) tray.ResetNotifications();
+        if (notificationsChanged)
+            tray.ResetNotifications();
         Refresh();
     }
 
     internal void Refresh()
     {
-        if (disposed) return;
+        if (disposed)
+            return;
         var now = DateTimeOffset.UtcNow;
         tray.Update(weather, now);
         var widget = currentWidget();
-        if (widget?.IsNativeWindowAlive == true) widget.UpdateWeatherPresentation(now);
+        if (widget?.IsNativeWindowAlive == true)
+            widget.UpdateWeatherPresentation(now);
         Forecast.Update();
     }
 
     public void Dispose()
     {
-        if (disposed) return;
+        if (disposed)
+            return;
         disposed = true;
         weather.Changed -= Refresh;
         ageTimer.Stop();
