@@ -111,6 +111,8 @@ internal static partial class Program
             ("dispatcher scheduler posts from background and replaces pending timer", DispatcherScheduling),
             ("injected timeout cancels refresh and schedules retry", RefreshTimeout),
             ("refresh schedule, retries, recovery and disposal", RefreshSchedule),
+            ("wake retries recover automatically and return to normal cadence", WakeRecovery),
+            ("provider overload blocks early wake, network and manual retries", ProviderBackoff),
             ("cache clock tolerance and failed replacement", CacheClock),
             ("matching cache loads offline and mismatching coordinates are ignored", CacheCoordinateMatch),
             ("corrupt and schema-invalid caches are ignored", InvalidCachesAreIgnored),
@@ -207,6 +209,8 @@ internal static partial class Program
     private sealed class TimeoutClock : TimeProvider
     {
         public TimeSpan Delay { get; private set; }
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
         public Action? Fire { get; private set; }
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
@@ -239,17 +243,19 @@ internal static partial class Program
     {
         using var workspace = new TestWorkspace();
         var scheduler = new ManualScheduler();
+        var clock = new TimeoutClock();
         int calls = 0;
         using var http = new HttpClient(new FixtureHandler(_ =>
             ++calls <= 6 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Ok(fixture)));
         using var client = new WeatherClient(http);
-        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { });
+        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { }, clock);
         Equal(TimeSpan.FromMinutes(15), scheduler.Delay);
         foreach (var seconds in new[] { 60, 120, 240, 480, 900, 900 })
         {
             await scheduler.Pending!();
             True(controller.Offline && !controller.IsLoading);
             Equal(TimeSpan.FromSeconds(seconds), scheduler.Delay);
+            clock.Now += scheduler.Delay;
         }
         controller.ScheduleRefresh();
         await scheduler.Posted!();
@@ -260,6 +266,73 @@ internal static partial class Program
         True(scheduler.Pending == null);
         await scheduler.Posted!();
         Equal(7, calls);
+    }
+
+    private static async Task WakeRecovery()
+    {
+        using var workspace = new TestWorkspace();
+        var scheduler = new ManualScheduler();
+        int calls = 0;
+        using var http = new HttpClient(new FixtureHandler(_ => ++calls switch
+        {
+            2 => throw new OperationCanceledException(),
+            9 => Ok(fixture),
+            _ => throw new HttpRequestException(HttpRequestError.NameResolutionError, "DNS unavailable")
+        }));
+        using var client = new WeatherClient(http);
+        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { });
+        controller.ScheduleRefresh(resumed: true);
+        await scheduler.Posted!();
+        foreach (int seconds in new[] { 10, 30, 60, 120, 240, 480, 900, 900 })
+        {
+            True(controller.Offline && !controller.IsLoading);
+            Equal(TimeSpan.FromSeconds(seconds), scheduler.Delay);
+            await scheduler.Pending!();
+        }
+        True(!controller.Offline && controller.Snapshot != null && File.Exists(workspace.CachePath));
+        Equal(TimeSpan.FromMinutes(15), scheduler.Delay);
+        await scheduler.Pending!();
+        Equal(TimeSpan.FromSeconds(60), scheduler.Delay);
+    }
+
+    private static async Task ProviderBackoff()
+    {
+        using var workspace = new TestWorkspace();
+        var scheduler = new ManualScheduler();
+        var clock = new TimeoutClock { Now = DateTimeOffset.FromUnixTimeSeconds(1800000000) };
+        int calls = 0;
+        using var http = new HttpClient(new FixtureHandler(_ =>
+        {
+            if (++calls == 1) throw new HttpRequestException("DNS unavailable");
+            if (calls == 5) return Ok(fixture);
+            var response = new HttpResponseMessage(calls == 3 ? HttpStatusCode.TooManyRequests : HttpStatusCode.ServiceUnavailable);
+            if (calls == 3) response.Headers.RetryAfter = new(TimeSpan.FromMinutes(20));
+            if (calls == 4) response.Headers.RetryAfter = new(clock.Now.AddMinutes(25));
+            return response;
+        }));
+        using var client = new WeatherClient(http);
+        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, _ => { }, clock);
+        controller.ScheduleRefresh(resumed: true);
+        await scheduler.Posted!();
+        clock.Now += scheduler.Delay;
+        await scheduler.Pending!();
+        foreach (int seconds in new[] { 120, 1200, 1500 })
+        {
+            Equal(TimeSpan.FromSeconds(seconds), scheduler.Delay);
+            int before = calls;
+            clock.Now += scheduler.Delay - TimeSpan.FromSeconds(1);
+            controller.ScheduleRefresh(resumed: true);
+            await scheduler.Posted!();
+            controller.ScheduleRefresh();
+            await scheduler.Posted!();
+            await controller.RefreshAsync();
+            Equal(before, calls);
+            clock.Now += TimeSpan.FromSeconds(1);
+            await scheduler.Pending!();
+        }
+        Equal(5, calls);
+        True(!controller.Offline && controller.Snapshot != null);
+        Equal(TimeSpan.FromMinutes(15), scheduler.Delay);
     }
 
     private static async Task CacheClock()

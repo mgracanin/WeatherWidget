@@ -1,8 +1,15 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace WeatherWidget.Core;
+
+public sealed class WeatherProviderException(string message, HttpStatusCode status, RetryConditionHeaderValue? retryAfter)
+    : HttpRequestException(message, null, status)
+{
+    public RetryConditionHeaderValue? RetryAfter { get; } = retryAfter;
+}
 
 /// <summary>Open-Meteo adapter. Hourly contains the provider's complete returned range; consumers select the next 12 entries from the current local hour.</summary>
 public sealed class WeatherClient : IDisposable
@@ -123,9 +130,15 @@ public sealed class WeatherClient : IDisposable
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         if (response.IsSuccessStatusCode) return;
-        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        string body;
+        try { body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+        {
+            // The status and retry headers still apply if the error body was interrupted.
+            body = response.ReasonPhrase ?? "";
+        }
         var excerpt = body.Length <= 300 ? body : body[..300];
-        throw new HttpRequestException($"Open-Meteo returned {(int)response.StatusCode} ({response.StatusCode}): {excerpt}", null, response.StatusCode);
+        throw new WeatherProviderException($"Open-Meteo returned {(int)response.StatusCode} ({response.StatusCode}): {excerpt}", response.StatusCode, response.Headers.RetryAfter);
     }
 
     private static void ValidateCoordinates(double latitude, double longitude)

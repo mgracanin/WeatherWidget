@@ -51,6 +51,10 @@ internal static class PerfChecks
             var oldSource = background.Source;
             var viewer = canvas.Children.OfType<ScrollViewer>().Single();
             var hours = (StackPanel)viewer.Content;
+            var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(viewer);
+            var sunny = ConditionCatalog.Description(0, true, "en");
+            Require(peer.GetChildren().Count(child => child.GetName() == sunny) == sample.Hourly.Count,
+                "All hourly conditions must be accessible before scrolling.");
             var first = hours.Children[0];
             viewer.ScrollToHorizontalOffset(120);
             Layout();

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using WeatherWidget.Core;
@@ -20,6 +21,8 @@ internal sealed class WeatherController : IDisposable
     private readonly Action<string> log;
     private CancellationTokenSource? request;
     private int failures;
+    private bool recovering;
+    private DateTimeOffset providerUntil;
     private volatile bool disposed;
 
     // The application owns the client shared with city search. The controller owns its timer.
@@ -39,16 +42,32 @@ internal sealed class WeatherController : IDisposable
 
     private WeatherLocation Location() => new(settings.CityName, settings.Latitude, settings.Longitude);
 
+    private TimeSpan RetryDelay()
+    {
+        ReadOnlySpan<int> seconds = recovering ? [10, 30, 60, 120, 240, 480] : [60, 120, 240, 480];
+        return failures > 0 && failures <= seconds.Length
+            ? TimeSpan.FromSeconds(seconds[failures - 1])
+            : TimeSpan.FromMinutes(15);
+    }
+
     private void ScheduleNext()
     {
-        int seconds = failures is 0 or >= 5 ? 900 : 60 << (failures - 1);
-        scheduler.Schedule(TimeSpan.FromSeconds(seconds), () => RefreshAsync());
+        var remaining = providerUntil - clock.GetUtcNow();
+        var delay = remaining > TimeSpan.Zero ? remaining : RetryDelay();
+        // Recheck long Retry-After dates within the dispatcher timer's supported range.
+        scheduler.Schedule(delay > TimeSpan.FromDays(1) ? TimeSpan.FromDays(1) : delay, () => RefreshAsync());
     }
 
     public async Task RefreshAsync(bool changedCity = false)
     {
         if (disposed || (IsLoading && !changedCity)) return;
-        if (changedCity) { request?.Cancel(); Snapshot = null; failures = 0; }
+        if (changedCity) { request?.Cancel(); Snapshot = null; failures = 0; recovering = false; }
+        if (clock.GetUtcNow() < providerUntil)
+        {
+            ScheduleNext();
+            if (changedCity) Changed?.Invoke();
+            return;
+        }
         var own = new CancellationTokenSource(TimeSpan.FromSeconds(25), clock);
         request = own; IsLoading = true; Error = null; Changed?.Invoke();
         var location = Location();
@@ -56,7 +75,7 @@ internal sealed class WeatherController : IDisposable
         {
             var result = await client.FetchAsync(location, own.Token);
             if (disposed || request != own) return;
-            Snapshot = result; Offline = false; Error = null; failures = 0;
+            Snapshot = result; Offline = false; Error = null; failures = 0; recovering = false;
             cache.Save(result);
         }
         catch (OperationCanceledException)
@@ -68,6 +87,16 @@ internal sealed class WeatherController : IDisposable
         {
             if (disposed || request != own) return;
             Offline = true; Error = ex.Message; failures++;
+            if (ex is not (HttpRequestException { StatusCode: null } or IOException))
+                recovering = false;
+            if (ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable })
+            {
+                var now = clock.GetUtcNow();
+                var retry = (ex as WeatherProviderException)?.RetryAfter;
+                var requested = retry?.Date ?? now + (retry?.Delta ?? TimeSpan.Zero);
+                providerUntil = now + RetryDelay();
+                if (requested > providerUntil) providerUntil = requested;
+            }
             log("Weather refresh failed: " + ex.Message);
         }
         finally
@@ -82,9 +111,18 @@ internal sealed class WeatherController : IDisposable
         }
     }
 
-    public void ScheduleRefresh()
+    public void ScheduleRefresh(bool resumed = false)
     {
-        if (!disposed) scheduler.Post(() => RefreshAsync());
+        if (disposed) return;
+        scheduler.Post(() =>
+        {
+            if (resumed && clock.GetUtcNow() >= providerUntil)
+            {
+                recovering = true;
+                failures = 0;
+            }
+            return RefreshAsync();
+        });
     }
 
     public void Dispose()

@@ -17,7 +17,12 @@ public sealed partial class App
         SystemEvents.PowerModeChanged -= PowerChanged;
     }
     private void NetworkChanged(object? sender, NetworkAvailabilityEventArgs e) { if (e.IsAvailable) Weather?.ScheduleRefresh(); }
-    private void PowerChanged(object sender, PowerModeChangedEventArgs e) { if (e.Mode == PowerModes.Resume) { Weather?.ScheduleRefresh(); Dispatcher.BeginInvoke(() => { if (!exiting) widget?.SchedulePlacementRecovery(); }); } }
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume) return;
+        Weather?.ScheduleRefresh(resumed: true);
+        Dispatcher.BeginInvoke(() => { if (!exiting) widget?.SchedulePlacementRecovery(); });
+    }
     private async Task RefreshWeather(bool changedCity=false)
     {
         try { await Weather.RefreshAsync(changedCity); }

@@ -36,7 +36,7 @@
 - **A quick switch between cities.** Save up to ten locations in Settings and select one from the forecast header. The app fetches weather for the selected city.
 - **A heads-up before the weather turns.** The card can flag rain and show the temperature trend. Optional rain, frost-risk and strong-wind reminders respect your quiet hours.
 
-Weather normally refreshes every 15 minutes. The forecast shows the age of the data and can display the last available forecast while offline. Reminders are off by default.
+Weather normally refreshes every 15 minutes. After wake-up, connection failures trigger retries after 10, 30 and 60 seconds, then progressively longer waits. If Open-Meteo is overloaded or rate-limits requests, the widget waits at least as long as the provider requests, even for manual refreshes. The forecast shows the age of the data and can display the last available forecast while offline. Reminders are off by default.
 
 ## Themes
 
