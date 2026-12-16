@@ -12,11 +12,13 @@ internal sealed class DispatcherRefreshScheduler : IRefreshScheduler
 {
     private readonly DispatcherTimer timer;
     private readonly Dispatcher dispatcher;
+    private readonly Action<string> log;
     private Func<Task>? pending;
 
-    internal DispatcherRefreshScheduler(Dispatcher dispatcher)
+    internal DispatcherRefreshScheduler(Dispatcher dispatcher, Action<string>? logger = null)
     {
         this.dispatcher = dispatcher;
+        log = logger ?? AppSettings.Log;
         timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher);
         timer.Tick += Tick;
     }
@@ -34,10 +36,16 @@ internal sealed class DispatcherRefreshScheduler : IRefreshScheduler
         timer.Stop();
         var refresh = pending;
         pending = null;
-        if (refresh != null) await refresh();
+        if (refresh != null) await RunAsync(refresh);
     }
 
-    public void Post(Func<Task> refresh) => dispatcher.BeginInvoke(async () => await refresh());
+    public void Post(Func<Task> refresh) => dispatcher.BeginInvoke(() => RunAsync(refresh));
+
+    private async Task RunAsync(Func<Task> refresh)
+    {
+        try { await refresh(); }
+        catch (Exception ex) { log("Scheduled weather refresh failed: " + ex); }
+    }
 
     public void Dispose()
     {

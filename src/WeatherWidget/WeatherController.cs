@@ -42,6 +42,16 @@ internal sealed class WeatherController : IDisposable
 
     private WeatherLocation Location() => new(settings.CityName, settings.Latitude, settings.Longitude);
 
+    private void NotifyChanged()
+    {
+        // A failed view must not block other views or stop the refresh timer.
+        foreach (var subscriber in Delegate.EnumerateInvocationList(Changed))
+        {
+            try { subscriber(); }
+            catch (Exception ex) { log("Weather change notification failed: " + ex); }
+        }
+    }
+
     private TimeSpan RetryDelay()
     {
         ReadOnlySpan<int> seconds = recovering ? [10, 30, 60, 120, 240, 480] : [60, 120, 240, 480];
@@ -65,11 +75,11 @@ internal sealed class WeatherController : IDisposable
         if (clock.GetUtcNow() < providerUntil)
         {
             ScheduleNext();
-            if (changedCity) Changed?.Invoke();
+            if (changedCity) NotifyChanged();
             return;
         }
-        var own = new CancellationTokenSource(TimeSpan.FromSeconds(25), clock);
-        request = own; IsLoading = true; Error = null; Changed?.Invoke();
+        using var own = new CancellationTokenSource(TimeSpan.FromSeconds(25), clock);
+        request = own; IsLoading = true; Error = null; NotifyChanged();
         var location = Location();
         try
         {
@@ -105,9 +115,8 @@ internal sealed class WeatherController : IDisposable
             {
                 IsLoading = false; request = null;
                 ScheduleNext();
-                Changed?.Invoke();
+                NotifyChanged();
             }
-            own.Dispose();
         }
     }
 

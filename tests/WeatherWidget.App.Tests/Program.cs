@@ -109,6 +109,8 @@ internal static partial class Program
         var tests = new (string Name, Func<Task> Run)[]
         {
             ("dispatcher scheduler posts from background and replaces pending timer", DispatcherScheduling),
+            ("posted and timed refresh faults are logged", SchedulerFaults),
+            ("subscriber faults cannot strand a weather refresh", SubscriberFaults),
             ("injected timeout cancels refresh and schedules retry", RefreshTimeout),
             ("refresh schedule, retries, recovery and disposal", RefreshSchedule),
             ("wake retries recover automatically and return to normal cadence", WakeRecovery),
@@ -218,6 +220,49 @@ internal static partial class Program
             Fire = () => callback(state);
             return new System.Threading.Timer(callback, state, Timeout.Infinite, Timeout.Infinite);
         }
+    }
+
+    private static async Task SchedulerFaults()
+    {
+        var logged = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var scheduler = new DispatcherRefreshScheduler(Dispatcher.CurrentDispatcher, text => logged.TrySetResult(text));
+        scheduler.Post(() => throw new InvalidOperationException("posted fault"));
+        True((await logged.Task.WaitAsync(TimeSpan.FromSeconds(5))).Contains("posted fault"));
+
+        logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        scheduler.Schedule(TimeSpan.Zero, async () =>
+        {
+            await Task.Yield();
+            throw new InvalidOperationException("timer fault");
+        });
+        True((await logged.Task.WaitAsync(TimeSpan.FromSeconds(5))).Contains("timer fault"));
+    }
+
+    private static async Task SubscriberFaults()
+    {
+        using var workspace = new TestWorkspace();
+        var scheduler = new ManualScheduler();
+        var logs = new List<string>();
+        int requests = 0;
+        using var http = new HttpClient(new FixtureHandler(_ =>
+            ++requests == 1 ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Ok(fixture)));
+        using var client = new WeatherClient(http);
+        var clock = new TimeoutClock();
+        using var controller = new WeatherController(Settings(), scheduler, client, workspace.CachePath, logs.Add, clock);
+        int notifications = 0;
+        controller.Changed += () => throw new InvalidOperationException("test subscriber");
+        controller.Changed += () => notifications++;
+
+        await controller.RefreshAsync();
+        True(!controller.IsLoading && controller.Offline);
+        Equal(TimeSpan.FromMinutes(1), scheduler.Delay);
+        clock.Now += scheduler.Delay;
+        await scheduler.Pending!();
+        True(!controller.IsLoading && !controller.Offline && controller.Snapshot != null);
+        Equal(2, requests);
+        Equal(4, notifications);
+        Equal(4, logs.Count(message => message.Contains("test subscriber")));
+        Equal(TimeSpan.FromMinutes(15), scheduler.Delay);
     }
 
     private static async Task RefreshTimeout()
