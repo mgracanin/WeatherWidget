@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/weatherwidget-banner.png" width="100%" alt="WeatherWidget for Windows 11. A compact Zagreb weather card and its five-day forecast, shown with sample data against an illustrated sunset.">
+  <img src="docs/images/weatherwidget-banner.png" width="100%" alt="WeatherWidget for Windows 11. 12-hour forecast · 5-day outlook · 7 themes. Sample weather for Zagreb against an illustrated sunset.">
 </p>
 
 <p align="center">
