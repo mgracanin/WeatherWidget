@@ -7,13 +7,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mgracanin/WeatherWidget/releases/latest/download/WeatherWidget-win-x64.zip"><strong>Download for Windows x64 ↓</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/mgracanin/WeatherWidget/releases/latest">Release notes</a>
+  <a href="https://github.com/mgracanin/WeatherWidget/releases/download/v0.8.3/WeatherWidget-win-x64.zip"><strong>Download v0.8.3 for Windows x64 ↓</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/mgracanin/WeatherWidget/releases/tag/v0.8.3">Release notes</a>
+  &nbsp; · &nbsp; <a href="https://github.com/mgracanin/WeatherWidget/releases/download/v0.8.3/SHA256SUMS.txt">SHA-256</a>
   &nbsp; · &nbsp; <a href="#themes">Theme gallery</a>
   &nbsp; · &nbsp; <a href="#build-from-source">Build from source</a>
 </p>
 
 <p align="center"><sub>The banner uses sample weather. <a href="docs/images/weatherwidget-desktop-zagreb.png">See the actual Windows desktop screenshot</a>.</sub></p>
+
+## What’s new in v0.8.3
+
+- **Faster recovery after sleep.** If the network is still starting up, the widget [retries automatically](#refresh-and-offline-behavior).
+- **Forecast updates keep your place.** Routine updates reuse the card and forecast controls and preserve your position in the hourly view.
+- **Settings keep recent changes.** If you resize the widget or switch cities while Settings is open, applying unrelated edits preserves those changes.
 
 ## Get started
 
@@ -52,8 +59,7 @@ Prefer the old Windows 7 gadget? [Import your own artwork](#using-windows-7-gadg
 
 Weather normally refreshes every 15 minutes. Right-click the card and choose **Refresh** to request an update. If the service is unreachable, the widget can show cached conditions. After six hours it displays a dash in place of the old temperature.
 
-> **In `main` after [v0.8.2](https://github.com/mgracanin/WeatherWidget/releases/tag/v0.8.2)**
-> After Windows wakes, the widget tries immediately. If the network is still unavailable, it retries after 10, 30 and 60 seconds, then waits progressively longer. If Open-Meteo reports overload or rate limiting, the widget backs off and honors the provider’s requested wait, including for manual refreshes. The v0.8.2 ZIP predates this change.
+After Windows wakes, the widget tries immediately. If the network is still unavailable, it retries after 10, 30 and 60 seconds, then waits progressively longer. If Open-Meteo reports overload or rate limiting, the widget backs off and honors the provider’s requested wait, including for manual refreshes.
 
 ## Moving and resizing
 
