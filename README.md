@@ -7,20 +7,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mgracanin/WeatherWidget/releases/download/v0.8.3/WeatherWidget-win-x64.zip"><strong>Download v0.8.3 for Windows x64 ↓</strong></a>
-  &nbsp; · &nbsp; <a href="https://github.com/mgracanin/WeatherWidget/releases/tag/v0.8.3">Release notes</a>
-  &nbsp; · &nbsp; <a href="https://github.com/mgracanin/WeatherWidget/releases/download/v0.8.3/SHA256SUMS.txt">SHA-256</a>
+  <a href="https://github.com/mgracanin/WeatherWidget/releases/download/v0.8.4/WeatherWidget-win-x64.zip"><strong>Download v0.8.4 for Windows x64 ↓</strong></a>
+  &nbsp; · &nbsp; <a href="https://github.com/mgracanin/WeatherWidget/releases/tag/v0.8.4">Release notes</a>
+  &nbsp; · &nbsp; <a href="https://github.com/mgracanin/WeatherWidget/releases/download/v0.8.4/SHA256SUMS.txt">SHA-256</a>
   &nbsp; · &nbsp; <a href="#themes">Theme gallery</a>
   &nbsp; · &nbsp; <a href="#build-from-source">Build from source</a>
 </p>
 
 <p align="center"><sub>The banner uses sample weather. <a href="docs/images/weatherwidget-desktop-zagreb.png">See the actual Windows desktop screenshot</a>.</sub></p>
 
-## What’s new in v0.8.3
+## What’s new in v0.8.4
 
-- **Faster recovery after sleep.** If the network is still starting up, the widget [retries automatically](#refresh-and-offline-behavior).
-- **Forecast updates keep your place.** Routine updates reuse the card and forecast controls and preserve your position in the hourly view.
-- **Settings keep recent changes.** If you resize the widget or switch cities while Settings is open, applying unrelated edits preserves those changes.
+- **Automatic updates keep running if a view fails.** A display error could leave the widget stuck in a loading state. Other views now continue to receive weather updates.
+- **Refresh errors are logged.** If a scheduled refresh fails unexpectedly, the widget records the error in `shell.log` for troubleshooting.
 
 ## Get started
 
